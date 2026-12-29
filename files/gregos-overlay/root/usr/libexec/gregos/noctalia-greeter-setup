@@ -12,10 +12,11 @@
 #   2. Noctalia's persistent state exists, is owned by the greeter account, and
 #      has been initialized (greeter.toml / sync.toml) via the upstream helper.
 #
-# Device group membership: on Fedora Atomic the base groups live in
-# /usr/lib/group and systemd-sysusers' "m" lines are the supported way to add
-# supplementary memberships. This script asserts the membership is present and
-# repairs it if a rebase left it missing, without hand-editing /etc/group.
+# Device group membership: the image's service groups are merged into
+# /etc/group by gregos-etc-users-merge at boot. systemd-sysusers' "m" lines
+# are the supported way to add supplementary memberships. This script asserts
+# the membership is present and repairs it if a rebase left it missing,
+# without hand-editing /etc/group.
 
 set -euo pipefail
 

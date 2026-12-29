@@ -258,7 +258,7 @@ core_re='^(linux-vdso|ld-linux|libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\
 # Use Dakota's own system/graphics/integration stack where ABI-compatible:
 # glibc, graphics loaders/drivers (variant-specific Mesa/NVIDIA), PAM (module
 # path), systemd/udev and Wayland/PipeWire protocol libraries.
-system_re='^(libEGL|libGL|libGLX|libGLESv1_CM|libGLESv2|libOpenGL|libGLdispatch|libgbm|libdrm|libvulkan|libwayland-client|libwayland-server|libwayland-egl|libwayland-cursor|libpam\.so|libsystemd\.so|libudev\.so)(\.so|$)'
+system_re='^(libEGL|libGL|libGLX|libGLESv1_CM|libGLESv2|libOpenGL|libGLdispatch|libgbm|libdrm|libvulkan|libwayland-client|libwayland-server|libwayland-egl|libwayland-cursor|libpam|libpam_misc|libsystemd|libudev)(\.so|$)'
 # Dakota's GNOME 51 / FDSDK SDK currently ships the same desktop stack as
 # Fedora 45 (GTK 4.24.2, GTK 3.24.52, libadwaita 1.10.0, VTE 0.84.3,
 # gnome-desktop 51.0, gdk-pixbuf 2.44.x, GStreamer, PipeWire, libinput,

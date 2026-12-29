@@ -62,6 +62,7 @@ rm -f "$ROOT/etc/systemd/system/graphical.target.wants/gdm.service" \
     "$ROOT/etc/systemd/system/multi-user.target.wants/gdm.service"
 
 link_system greetd.service multi-user.target
+link_system gregos-etc-users-merge.service sysinit.target
 link_system gregos-niri-config-seed.service graphical.target
 link_system gregos-gnupg-config-seed.service multi-user.target
 link_system gregos-zswap-setup.service sysinit.target
@@ -92,6 +93,24 @@ link_user oo7-daemon.service default.target
 # domain and fail to bind inside /nix.
 rm -f "$ROOT/etc/systemd/system/sockets.target.wants/nix-daemon.socket"
 ln -sfn /dev/null "$ROOT/etc/systemd/system/nix-daemon.socket"
+
+# greetd and other Fedora-built binaries may look for PAM modules under
+# /usr/lib64/security. Dakota keeps the modules in the multiarch directory;
+# expose the standard Fedora path as a compatibility symlink.
+if [[ -d "$ROOT/usr/lib/x86_64-linux-gnu/security" \
+      && ! -e "$ROOT/usr/lib64/security" && ! -L "$ROOT/usr/lib64/security" ]]; then
+    ln -s ../lib/x86_64-linux-gnu/security "$ROOT/usr/lib64/security"
+fi
+
+# --- keyboard/vconsole compatibility -----------------------------------------
+# Fedora/Bazzite hosts often use KEYMAP=br in /etc/vconsole.conf. The FDSDK
+# keymap set ships br-abnt2.map.gz but no plain "br" alias, so vconsole setup
+# fails on switched hosts. Add the standard ABNT2 alias without touching the
+# user's vconsole.conf.
+keymap_dir="$ROOT/usr/share/keymaps/i386/qwerty"
+if [[ -e "$keymap_dir/br-abnt2.map.gz" && ! -e "$keymap_dir/br.map.gz" ]]; then
+    ln -s br-abnt2.map.gz "$keymap_dir/br.map.gz"
+fi
 
 # --- Nix layout -------------------------------------------------------------
 install -d "$ROOT/nix"

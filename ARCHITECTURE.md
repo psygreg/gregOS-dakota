@@ -77,7 +77,11 @@ starting BuildStream and the cleanup step removes it after export.
 - installs niri/Noctalia dotfiles into `/etc`, `/usr/share/gregos` and
   `/etc/skel`
 - installs password-only `greetd` and `login` PAM stacks with `pam_oo7`
-- enables gregOS/Nix/Snap/greetd/oo7 units via image-owned `/etc` symlinks
+- enables gregOS/Nix/Snap/greetd/oo7 units via image-owned `/etc` symlinks;
+  `gregos-etc-users-merge.service` appends service accounts missing from
+  `/etc` after a bootc switch from another image (bootc preserves modified
+  `/etc/passwd`/`/etc/group`), and `/usr/lib64/security` is linked to the
+  multiarch PAM module directory for Fedora-built payload binaries
 - masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
 - rewrites the Fedora noctalia-greeter tmpfiles/PAM conflict, sets `/snap`
   symlink and snap-confine setuid fallback
