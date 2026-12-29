@@ -12,6 +12,7 @@ set -euo pipefail
 prefix="${GREGOS_ETC_USERS_MERGE_PREFIX:-}"
 src_root="${prefix}/usr/etc"
 dst_root="${prefix}/etc"
+changed=0
 
 for db in passwd group shadow gshadow; do
     src="$src_root/$db"
@@ -41,6 +42,16 @@ for db in passwd group shadow gshadow; do
         fi
         printf '%s\n' "${additions[@]}" >> "$dst"
         echo "gregos-etc-users-merge: added ${#additions[@]} entries to /etc/$db"
+        changed=1
     fi
     unset seen additions
 done
+
+# Early udev coldplug ran before /etc had the service groups. Re-apply the
+# rules now so DRM/input/sound/TPM device nodes get the right groups before
+# logind and the greeter start.
+if [[ -z "$prefix" && "$changed" == 1 && -S /run/udev/control ]] \
+        && command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload >/dev/null 2>&1 || true
+    udevadm trigger --action=change --settle >/dev/null 2>&1 || true
+fi

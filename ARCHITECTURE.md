@@ -80,7 +80,9 @@ starting BuildStream and the cleanup step removes it after export.
 - enables gregOS/Nix/Snap/greetd/oo7 units via image-owned `/etc` symlinks;
   `gregos-etc-users-merge.service` appends service accounts missing from
   `/etc` after a bootc switch from another image (bootc preserves modified
-  `/etc/passwd`/`/etc/group`), and `/usr/lib64/security` is linked to the
+  `/etc/passwd`/`/etc/group`), ordered after `ostree-remount.service` and
+  `local-fs.target` and before tmpfiles/sysinit, retriggering udev so device
+  nodes receive the service groups; and `/usr/lib64/security` is linked to the
   multiarch PAM module directory for Fedora-built payload binaries
 - masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
 - rewrites the Fedora noctalia-greeter tmpfiles/PAM conflict, sets `/snap`

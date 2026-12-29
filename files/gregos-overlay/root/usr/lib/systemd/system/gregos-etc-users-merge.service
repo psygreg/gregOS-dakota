@@ -2,8 +2,13 @@
 Description=Merge image service accounts into /etc after a bootc switch
 Documentation=https://github.com/psygreg/gregOS-dakota
 DefaultDependencies=no
-After=systemd-remount-fs.service
-Before=sysinit.target systemd-sysusers.service systemd-tmpfiles-setup.service
+# /etc is a read-only composefs view until ostree-remount bind-mounts the
+# writable deployment /etc (after local-fs target). Do not order before
+# systemd-udevd: udevd is needed to bring up the device units var.mount
+# depends on. Instead finish before tmpfiles/sysinit and retrigger udev from
+# the helper once the service groups are in /etc.
+After=systemd-remount-fs.service ostree-remount.service local-fs.target
+Before=systemd-tmpfiles-setup.service sysinit.target
 Conflicts=shutdown.target initrd-switch-root.target
 Before=shutdown.target initrd-switch-root.target
 ConditionPathExists=/usr/etc/passwd
