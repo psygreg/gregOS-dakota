@@ -54,17 +54,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          missing_apt=()
-          command -v curl >/dev/null 2>&1 || missing_apt+=(curl ca-certificates)
-          command -v jq >/dev/null 2>&1 || missing_apt+=(jq)
-          command -v python3 >/dev/null 2>&1 || missing_apt+=(python3)
-          command -v gcc >/dev/null 2>&1 || missing_apt+=(gcc libc6-dev)
-          command -v podman >/dev/null 2>&1 || missing_apt+=(podman uidmap slirp4netns fuse-overlayfs)
-          if (( ${#missing_apt[@]} )); then
-            echo "Installing missing runner packages: ${missing_apt[*]}"
-            sudo apt-get update -qq
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing_apt[@]}"
-          fi
+          for cmd in docker curl jq git python3; do
+            command -v "$cmd" >/dev/null 2>&1 || { echo "Runner image is missing $cmd" >&2; exit 1; }
+          done
+          docker info >/dev/null || { echo "Cannot reach the mounted Docker socket" >&2; exit 1; }
 
           if ! command -v just >/dev/null 2>&1; then
             echo "Installing just from GitHub releases"
@@ -73,65 +66,69 @@ jobs:
             just_ver="${just_tag#v}"
             curl -fsSL \
               "https://github.com/casey/just/releases/download/${just_tag}/just-${just_ver}-x86_64-unknown-linux-musl.tar.gz" \
-              | sudo tar -xz -C /usr/local/bin just
-            sudo chmod 0755 /usr/local/bin/just
+              | tar -xz -C /usr/local/bin just
+            chmod 0755 /usr/local/bin/just
           fi
 
-          # Rootless podman needs subordinate UID/GID ranges only for non-root
-          # users. The GitHub runner container runs jobs as root, so skip it.
-          user="$(id -un)"
-          if [ "$(id -u)" -ne 0 ] && ! grep -q "^${user}:" /etc/subuid 2>/dev/null; then
-            sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "${user}"
-          fi
-
-          # Make sure rootless podman has a runtime dir even when the runner
-          # service was not started by a systemd user session.
-          runtime_dir="/run/user/$(id -u)"
-          if [ ! -d "${runtime_dir}" ]; then
-            runtime_dir="/tmp/gregos-run-$(id -u)"
-            mkdir -p "${runtime_dir}"
-            chmod 0700 "${runtime_dir}"
-          fi
-          echo "XDG_RUNTIME_DIR=${runtime_dir}" >> "$GITHUB_ENV"
-
-          # BuildStream/bst2 expects /dev/fuse; create it if the minimal runner
-          # image omits the device node.
-          if [ ! -e /dev/fuse ]; then
-            sudo modprobe fuse >/dev/null 2>&1 || true
-            if [ ! -e /dev/fuse ]; then
-              sudo mknod -m 0666 /dev/fuse c 10 229 || true
-            fi
-          fi
-          sudo -n true
-
-      - name: Check runner prerequisites
+      - name: Start privileged builder container
         shell: bash
         run: |
           set -euo pipefail
-          missing=()
-          for cmd in podman sudo just python3 jq curl gcc; do
-            command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
-          done
-          if (( ${#missing[@]} )); then
-            echo "Missing runner prerequisites after setup: ${missing[*]}" >&2
-            exit 1
-          fi
           [[ "$(uname -m)" == "x86_64" ]] || { echo "gregOS Dakota images require x86_64" >&2; exit 1; }
-          sudo -n true || { echo "The self-hosted runner needs passwordless sudo for Justfile export/chunkify/lint" >&2; exit 1; }
-          podman info >/dev/null || { echo "Rootless podman is not usable by $(id -un)" >&2; podman info >&2 || true; exit 1; }
-          sudo podman info >/dev/null || { echo "Rootful podman (sudo) is not usable" >&2; sudo podman info >&2 || true; exit 1; }
-          echo "Runner ready: $(just --version | head -1), $(podman --version)"
+          BUILDER="gregos-builder"
+          docker rm -f "$BUILDER" >/dev/null 2>&1 || true
+
+          # The runner itself is an unprivileged rootless-Docker container.
+          # BuildStream/export/chunkify run in a privileged sibling container
+          # launched through the mounted Docker socket instead.
+          host_tmp="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/tmp/github-runner"}}{{.Source}}{{end}}{{end}}' "$(hostname)")"
+          [[ -n "$host_tmp" ]] || { echo "Runner workspace /tmp/github-runner is not a bind mount" >&2; exit 1; }
+          rel_ws="${GITHUB_WORKSPACE#/tmp/github-runner}"
+          [[ "$rel_ws" != "$GITHUB_WORKSPACE" ]] || { echo "Workspace ($GITHUB_WORKSPACE) is not under /tmp/github-runner" >&2; exit 1; }
+          host_ws="${host_tmp}${rel_ws}"
+
+          # Keep all large data on the bind-mounted workspace disk (hdd1 on the
+          # runner host), not in the container's overlay rootfs.
+          rm -rf /tmp/github-runner/.gregos-cache /tmp/github-runner/.gregos-containers /tmp/github-runner/.gregos-scratch
+          mkdir -p /tmp/github-runner/.gregos-cache/buildstream \
+            /tmp/github-runner/.gregos-containers /tmp/github-runner/.gregos-scratch
+
+          docker run -d --name "$BUILDER" --privileged \
+            --entrypoint sleep \
+            -e IMAGE_NAME -e IMAGE_REGISTRY -e BUILD_GAMING -e BUILD_SECURE_BOOT_SIGNING \
+            -v "$host_ws:$GITHUB_WORKSPACE" \
+            -v "$host_tmp/.gregos-cache/buildstream:/root/.cache/buildstream" \
+            -v "$host_tmp/.gregos-containers:/var/lib/containers" \
+            -v "$host_tmp/.gregos-scratch:/var/tmp" \
+            myoung34/github-runner:latest infinity
+
+          docker cp "$(command -v just)" "$BUILDER:/usr/local/bin/just"
+          docker exec "$BUILDER" chmod 0755 /usr/local/bin/just
+          docker exec "$BUILDER" bash -lc '
+            set -euo pipefail
+            for cmd in podman gcc python3 jq curl git; do
+              command -v "$cmd" >/dev/null || { echo "Builder is missing $cmd" >&2; exit 1; }
+            done
+            if [ ! -e /dev/fuse ]; then
+              mknod -m 0666 /dev/fuse c 10 229 >/dev/null 2>&1 || true
+            fi
+            podman info >/dev/null
+            just --version
+          '
+          echo "BUILDER_CONTAINER=$BUILDER" >> "$GITHUB_ENV"
+          echo "Builder ready: $(docker exec "$BUILDER" podman --version)"
 
       # Populate the pinned signed boot-layer source (kernel, signed modules,
       # initramfs, signed systemd-boot/fwupd, Dakota certificate, lockdown
       # karg) from the upstream image digests in pin/upstream-boot.env.
       - name: Fetch pinned upstream signed boot layer
-        run: bash scripts/fetch-upstream-boot.sh
+        run: docker exec -w "$GITHUB_WORKSPACE" "$BUILDER_CONTAINER" bash scripts/fetch-upstream-boot.sh
 
       - name: Build userspace payload
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/build-userspace-payload.sh
+        run: docker exec -e GITHUB_TOKEN="${GITHUB_TOKEN}" -w "$GITHUB_WORKSPACE" \
+          "$BUILDER_CONTAINER" bash scripts/build-userspace-payload.sh
 
       - name: Build both images with BuildStream
         env:
@@ -140,8 +137,13 @@ jobs:
           OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
           OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
         run: |
-          set -o pipefail
-          just bst build oci/bluefin.bst oci/bluefin-nvidia.bst
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e BST_FLAGS="${BST_FLAGS}" \
+            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+            "$BUILDER_CONTAINER" bash -lc \
+            'set -o pipefail; just bst build oci/bluefin.bst oci/bluefin-nvidia.bst'
 
       # Exports share .build-out and the ownership sidecar, so run them one at
       # a time. Both images are loaded into rootful podman for chunkify/lint.
@@ -151,7 +153,12 @@ jobs:
           OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
           OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
           OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: just export default
+        run: docker exec -w "$GITHUB_WORKSPACE" \
+          -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+          -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+          -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+          -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+          "$BUILDER_CONTAINER" just export default
 
       - name: Export NVIDIA image
         env:
@@ -159,42 +166,52 @@ jobs:
           OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
           OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
           OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: just export nvidia
+        run: docker exec -w "$GITHUB_WORKSPACE" \
+          -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+          -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+          -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+          -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+          "$BUILDER_CONTAINER" just export nvidia
 
       # Both images are exported; the BuildStream cache (tens of GB) is no
       # longer needed and would crowd the disk during chunkify.
       - name: Free BuildStream cache
         run: |
-          sudo rm -rf "${HOME}/.cache/buildstream"
+          find /tmp/github-runner/.gregos-cache/buildstream -mindepth 1 -delete 2>/dev/null || true
           rm -rf .bst
 
       # Sequential to keep peak memory low on the 4 GB self-hosted server.
       - name: Chunkify default (AMD/Intel) image
-        run: |
-          just chunkify "localhost/${IMAGE_NAME}:latest"
-          sudo podman image prune -f >/dev/null || true
+        run: docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
+          "$BUILDER_CONTAINER" bash -lc \
+          'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}:latest"; podman image prune -f >/dev/null || true'
 
       - name: Chunkify NVIDIA image
-        run: |
-          just chunkify "localhost/${IMAGE_NAME}-nvidia:latest"
-          sudo podman image prune -f >/dev/null || true
+        run: docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
+          "$BUILDER_CONTAINER" bash -lc \
+          'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-nvidia:latest"; podman image prune -f >/dev/null || true'
 
       - name: Lint default image
         env:
           BUILD_IMAGE_NAME: gregos-dakota
-        run: just lint
+        run: docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+          "$BUILDER_CONTAINER" just lint
 
       - name: Lint NVIDIA image
         env:
           BUILD_IMAGE_NAME: gregos-dakota-nvidia
-        run: just lint
+        run: docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+          "$BUILDER_CONTAINER" just lint
 
       - name: Login to GHCR
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         env:
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GH_TOKEN" | sudo podman login ghcr.io --username "$GH_ACTOR" --password-stdin
+        run: printf '%s' "$GH_TOKEN" | docker exec -i \
+          -e GH_TOKEN="${GH_TOKEN}" -e GH_ACTOR="${GH_ACTOR}" \
+          "$BUILDER_CONTAINER" bash -lc \
+          'printf "%s" "$GH_TOKEN" | podman login ghcr.io --username "$GH_ACTOR" --password-stdin'
 
       - name: Push images to GHCR
         id: push
@@ -205,15 +222,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e IMAGE_NAME="${IMAGE_NAME}" -e IMAGE_REGISTRY="${IMAGE_REGISTRY}" \
+            -e DATE_TAG="${DATE_TAG}" -e SHA_TAG="${SHA_TAG}" \
+            "$BUILDER_CONTAINER" bash -lc '
+              set -euo pipefail
+              for image in "${IMAGE_NAME}" "${IMAGE_NAME}-nvidia"; do
+                tags=("latest" "stable" "${DATE_TAG}" "${SHA_TAG:0:7}")
+                for tag in "${tags[@]}"; do
+                  podman tag "localhost/${image}:latest" "${IMAGE_REGISTRY}/${image}:${tag}"
+                  podman push --compression-format=zstd \
+                    --digestfile "/tmp/digest-${image}.txt" \
+                    "${IMAGE_REGISTRY}/${image}:${tag}"
+                done
+              done
+            '
           for image in "${IMAGE_NAME}" "${IMAGE_NAME}-nvidia"; do
-            tags=("latest" "stable" "${DATE_TAG}" "${SHA_TAG:0:7}")
-            for tag in "${tags[@]}"; do
-              sudo podman tag "localhost/${image}:latest" "${IMAGE_REGISTRY}/${image}:${tag}"
-              sudo podman push --compression-format=zstd \
-                --digestfile "${RUNNER_TEMP}/digest-${image}.txt" \
-                "${IMAGE_REGISTRY}/${image}:${tag}"
-            done
-            digest="$(cat "${RUNNER_TEMP}/digest-${image}.txt")"
+            digest="$(docker exec "$BUILDER_CONTAINER" cat "/tmp/digest-${image}.txt")"
             if [[ "${image}" == "${IMAGE_NAME}" ]]; then
               echo "default_digest=${digest}" >> "$GITHUB_OUTPUT"
             else
@@ -242,14 +267,18 @@ jobs:
           cosign sign -y --new-bundle-format=false --use-signing-config=false \
             --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia@${NVIDIA_DIGEST}"
 
-      # Leave nothing behind on the self-hosted runner: extracted upstream boot
-      # files, payload root, BuildStream cache, checkouts, ownership manifests,
-      # local images and dangling layers.
+      # Leave nothing behind on the self-hosted runner: privileged builder,
+      # podman storage, BuildStream cache, chunkify scratch, extracted boot
+      # files, payload roots, ownership manifests and local images.
       - name: Clean up build artifacts
         if: always()
         shell: bash
         run: |
           set +e
+          docker rm -f "${BUILDER_CONTAINER:-gregos-builder}" >/dev/null 2>&1 || true
+          rm -rf /tmp/github-runner/.gregos-cache \
+            /tmp/github-runner/.gregos-containers \
+            /tmp/github-runner/.gregos-scratch
           rm -rf .build-out .build-ownership .build-ownership-source .bst logs
           rm -rf files/fakecap/fakecap-restore
           rm -rf files/upstream-boot/default/root files/upstream-boot/nvidia/root
@@ -257,24 +286,4 @@ jobs:
           touch files/upstream-boot/default/root/.keep files/upstream-boot/nvidia/root/.keep
           find files/gregos-payload/root -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
           rm -f files/boot-keys/private/secure-boot.key
-          sudo rm -rf "${HOME}/.cache/buildstream"
-          sudo podman rmi -f \
-            "localhost/${IMAGE_NAME}:latest" \
-            "localhost/${IMAGE_NAME}-nvidia:latest" \
-            "${IMAGE_NAME}:latest" "${IMAGE_NAME}-nvidia:latest" \
-            "${IMAGE_REGISTRY}/${IMAGE_NAME}:latest" \
-            "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia:latest" \
-            "${IMAGE_REGISTRY}/${IMAGE_NAME}:stable" \
-            "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia:stable" \
-            2>/dev/null || true
-          sudo podman image prune -f >/dev/null 2>&1 || true
-          for id in $(sudo podman images -q --filter 'reference=ghcr.io/projectbluefin/dakota*' 2>/dev/null); do
-            sudo podman rmi -f "$id" >/dev/null 2>&1 || true
-          done
-          for _dir in /var/tmp /var/lib/containers; do
-            sudo find "$_dir" -maxdepth 1 -type d -name 'gregos-chunkify-*' \
-              -exec chmod -R u+rwX {} + 2>/dev/null || true
-            sudo find "$_dir" -maxdepth 1 -type d -name 'gregos-chunkify-*' \
-              -exec rm -rf {} + 2>/dev/null || true
-          done
           echo "Cleanup complete"
