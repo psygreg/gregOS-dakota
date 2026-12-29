@@ -130,6 +130,65 @@ jobs:
         run: docker exec -e GITHUB_TOKEN="${GITHUB_TOKEN}" -w "$GITHUB_WORKSPACE" \
           "$BUILDER_CONTAINER" bash scripts/build-userspace-payload.sh
 
+      - name: Pre-pull cached artifacts
+        env:
+          BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
+        shell: bash
+        run: |
+          set -euo pipefail
+          CACHE_DIR="/tmp/github-runner/.gregos-cache/buildstream"
+          prepull_ok=false
+          for attempt in 1 2 3 4 5; do
+            echo "==> Artifact pre-pull attempt ${attempt}"
+            log="${RUNNER_TEMP}/prepull-${attempt}.log"
+            docker exec -w "$GITHUB_WORKSPACE" -e BST_FLAGS="${BST_FLAGS}" \
+              "$BUILDER_CONTAINER" bash -lc \
+              'just bst artifact pull --deps all oci/bluefin.bst oci/bluefin-nvidia.bst' \
+              >"${log}" 2>&1 &
+            pid=$!
+            last_size=-1
+            last_change=$(date +%s)
+            stalled=0
+            while kill -0 "${pid}" 2>/dev/null; do
+              sleep 15
+              kill -0 "${pid}" 2>/dev/null || break
+              size="$(du -sb "${CACHE_DIR}" 2>/dev/null | awk '{print $1}' || echo 0)"
+              now="$(date +%s)"
+              if [[ "${size}" != "${last_size}" ]]; then
+                last_size="${size}"
+                last_change="${now}"
+              elif (( now - last_change > 300 )); then
+                # BuildStream/buildbox-casd can hang a gRPC pull forever with
+                # no timeout or retry (apache/buildstream#2156). Kill the bst2
+                # container and retry; completed CAS blobs stay cached.
+                echo "==> No cache progress for 300s; restarting BuildStream"
+                stalled=1
+                docker exec "$BUILDER_CONTAINER" bash -lc \
+                  'podman ps -q | xargs -r podman rm -f >/dev/null 2>&1 || true; rm -rf /root/.cache/buildstream/tmp/* 2>/dev/null || true' || true
+                for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+                  kill -0 "${pid}" 2>/dev/null || break
+                  sleep 1
+                done
+                kill -KILL "${pid}" 2>/dev/null || true
+                break
+              fi
+            done
+            wait "${pid}" && rc=0 || rc=$?
+            if [[ "${rc}" -eq 0 ]]; then
+              tail -15 "${log}"
+              echo "==> Artifact pre-pull complete"
+              prepull_ok=true
+              break
+            fi
+            echo "==> Pre-pull attempt ${attempt} failed (rc=${rc}, stalled=${stalled})"
+            tail -30 "${log}" || true
+            sleep 10
+          done
+          if [[ "${prepull_ok}" != "true" ]]; then
+            echo "ERROR: artifact pre-pull did not complete after 5 attempts" >&2
+            exit 1
+          fi
+
       - name: Build both images with BuildStream
         env:
           BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
@@ -286,4 +345,5 @@ jobs:
           touch files/upstream-boot/default/root/.keep files/upstream-boot/nvidia/root/.keep
           find files/gregos-payload/root -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
           rm -f files/boot-keys/private/secure-boot.key
+          rm -f "${RUNNER_TEMP}"/prepull-*.log
           echo "Cleanup complete"
