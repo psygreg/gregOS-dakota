@@ -127,8 +127,9 @@ jobs:
       - name: Build userspace payload
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: docker exec -e GITHUB_TOKEN="${GITHUB_TOKEN}" -w "$GITHUB_WORKSPACE" \
-          "$BUILDER_CONTAINER" bash scripts/build-userspace-payload.sh
+        run: |
+          docker exec -e GITHUB_TOKEN="${GITHUB_TOKEN}" -w "$GITHUB_WORKSPACE" \
+            "$BUILDER_CONTAINER" bash scripts/build-userspace-payload.sh
 
       - name: Pre-pull cached artifacts
         env:
@@ -212,12 +213,13 @@ jobs:
           OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
           OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
           OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: docker exec -w "$GITHUB_WORKSPACE" \
-          -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-          -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-          -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-          -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-          "$BUILDER_CONTAINER" just export default
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+            "$BUILDER_CONTAINER" just export default
 
       - name: Export NVIDIA image
         env:
@@ -225,12 +227,13 @@ jobs:
           OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
           OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
           OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: docker exec -w "$GITHUB_WORKSPACE" \
-          -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-          -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-          -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-          -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-          "$BUILDER_CONTAINER" just export nvidia
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+            "$BUILDER_CONTAINER" just export nvidia
 
       # Both images are exported; the BuildStream cache (tens of GB) is no
       # longer needed and would crowd the disk during chunkify.
@@ -241,36 +244,41 @@ jobs:
 
       # Sequential to keep peak memory low on the 4 GB self-hosted server.
       - name: Chunkify default (AMD/Intel) image
-        run: docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
-          "$BUILDER_CONTAINER" bash -lc \
-          'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}:latest"; podman image prune -f >/dev/null || true'
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" bash -lc \
+            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}:latest"; podman image prune -f >/dev/null || true'
 
       - name: Chunkify NVIDIA image
-        run: docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
-          "$BUILDER_CONTAINER" bash -lc \
-          'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-nvidia:latest"; podman image prune -f >/dev/null || true'
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" bash -lc \
+            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-nvidia:latest"; podman image prune -f >/dev/null || true'
 
       - name: Lint default image
         env:
           BUILD_IMAGE_NAME: gregos-dakota
-        run: docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-          "$BUILDER_CONTAINER" just lint
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" just lint
 
       - name: Lint NVIDIA image
         env:
           BUILD_IMAGE_NAME: gregos-dakota-nvidia
-        run: docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-          "$BUILDER_CONTAINER" just lint
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" just lint
 
       - name: Login to GHCR
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         env:
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GH_TOKEN" | docker exec -i \
-          -e GH_TOKEN="${GH_TOKEN}" -e GH_ACTOR="${GH_ACTOR}" \
-          "$BUILDER_CONTAINER" bash -lc \
-          'printf "%s" "$GH_TOKEN" | podman login ghcr.io --username "$GH_ACTOR" --password-stdin'
+        run: |
+          printf '%s' "$GH_TOKEN" | docker exec -i \
+            -e GH_TOKEN="${GH_TOKEN}" -e GH_ACTOR="${GH_ACTOR}" \
+            "$BUILDER_CONTAINER" bash -lc \
+            'printf "%s" "$GH_TOKEN" | podman login ghcr.io --username "$GH_ACTOR" --password-stdin'
 
       - name: Push images to GHCR
         id: push
