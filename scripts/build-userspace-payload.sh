@@ -25,6 +25,7 @@ if [[ -n "${PERMACACHE_DIR:-}" ]]; then
 fi
 
 podman run --rm \
+    --cgroups=disabled \
     --network=host \
     -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
     "${podman_args[@]}" \

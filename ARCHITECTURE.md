@@ -104,7 +104,10 @@ launches a privileged sibling builder through the mounted Docker socket.
 file) persists across runs:
 
 - `permacache/buildstream` — BuildStream CAS, artifacts and source repositories;
-  pre-pull and build only fetch additions/changes from upstream.
+  pre-pull and build only fetch additions/changes from upstream. After every
+  build the prune step keeps only artifact refs for the current default and
+  NVIDIA graphs, preserves all source metadata, and deletes stale artifact refs
+  plus CAS blobs unreachable from the kept refs.
 - `permacache/boot/<variant>/<key>` — extracted upstream signed boot roots keyed
   by pinned image digest; when a pin is unchanged the script restores from this
   cache instead of pulling the ~10 GB image, and when a pin changes it updates
@@ -112,7 +115,9 @@ file) persists across runs:
 - `permacache/payload` — Fedora dnf/libdnf5 package and metadata caches plus
   cached GitHub release/source downloads keyed by release URL or commit SHA, so
   payload rebuilds reuse downloads and pick up upstream updates when versions
-  or branch commits change.
+  or branch commits change. Downloads used by the current payload run are
+  tracked in an active list; superseded downloads are deleted automatically
+  after a successful payload build.
 
 Rootful Podman storage and chunkify scratch live on the Docker host's local
 filesystem at `/var/home/psygreg/.cache/gregos-runner/{containers,work}` rather

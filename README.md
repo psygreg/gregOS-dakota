@@ -124,7 +124,9 @@ expect slow builds. The workflow cleans the exported checkouts, extracted boot
 workspace copies, payload root, ownership sidecars, build images and chunkify
 scratch after every run. The self-hosted runner keeps its reusable `/permacache`
 caches next to the runner compose file (BuildStream cache, extracted signed boot
-roots keyed by digest, and payload dnf/GitHub asset caches); rootful Podman
+roots keyed by digest, and payload dnf/GitHub asset caches); superseded
+BuildStream artifact refs/CAS blobs and payload downloads are pruned
+automatically, along with old boot-cache entries. Rootful Podman
 storage and chunkify scratch stay on the host's local
 `~/.cache/gregos-runner/{containers,work}` filesystem because the SMB/CIFS
 share rounds timestamps and breaks the ownership export validation. Remove

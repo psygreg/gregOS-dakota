@@ -8,7 +8,9 @@ set -euo pipefail
 OUT=/out
 LTCACHE=/var/tmp/lt-cache
 ASSET_CACHE="${GREGOS_ASSET_CACHE:-/var/tmp/gregos-assets}"
+ACTIVE_ASSET_LIST="$ASSET_CACHE/.active-downloads"
 mkdir -p "$OUT" "$LTCACHE" "$ASSET_CACHE/downloads" "$ASSET_CACHE/src"
+: > "$ACTIVE_ASSET_LIST"
 rm -rf "$OUT"/* "$OUT"/.[!.]* 2>/dev/null || true
 
 export LC_ALL=C
@@ -38,6 +40,7 @@ cached_url_path() {
     else
         echo "== cached: $url" >&2
     fi
+    printf 'downloads/%s\n' "$key" >> "$ACTIVE_ASSET_LIST"
     printf '%s' "$cache_file"
 }
 fetch_cached_url() {
@@ -212,6 +215,21 @@ cat > "$OUT/usr/bin/nirimod" <<'EOF'
 PYTHONPATH=/usr/lib/gregos/nirimod-src exec python3 -m nirimod "$@"
 EOF
 chmod 0755 "$OUT/usr/bin/nirimod"
+
+# Prune superseded downloaded assets only after every fetch in this run has
+# succeeded. The active list is written by cached_url_path above.
+declare -A active_downloads=()
+while IFS= read -r rel; do
+    [[ -n "$rel" ]] && active_downloads["$rel"]=1
+done < <(sort -u "$ACTIVE_ASSET_LIST")
+find "$ASSET_CACHE/downloads" -mindepth 1 -maxdepth 1 -type f -print0 |
+while IFS= read -r -d '' path; do
+    name="${path##*/}"
+    if [[ -z "${active_downloads[downloads/$name]:-}" ]]; then
+        rm -f -- "$path"
+    fi
+done
+rm -f "$ACTIVE_ASSET_LIST"
 
 echo "== bundling ELF dependencies =="
 LIBDIR="$OUT/usr/lib/gregos/fedora/lib"

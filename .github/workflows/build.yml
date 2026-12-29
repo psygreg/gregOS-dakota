@@ -256,6 +256,14 @@ jobs:
             -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
             "$BUILDER_CONTAINER" just export nvidia
 
+      - name: Prune superseded cache entries
+        if: always()
+        run: |
+          builder="${BUILDER_CONTAINER:-gregos-builder}"
+          if docker container inspect "$builder" >/dev/null 2>&1; then
+            docker exec -w "$GITHUB_WORKSPACE" "$builder" just prune-cache || true
+          fi
+
       # Keep the persistent BuildStream cache (/permacache/buildstream) so the
       # next run only pulls artifacts that changed upstream. Only drop the
       # workspace's transient staged junction directory.
@@ -366,7 +374,7 @@ jobs:
           set +e
           builder="${BUILDER_CONTAINER:-gregos-builder}"
           if docker container inspect "$builder" >/dev/null 2>&1; then
-            docker exec "$builder" bash -lc '
+            docker exec -w "$GITHUB_WORKSPACE" "$builder" bash -lc '
               set +e
               for base in "localhost/${IMAGE_NAME}" "localhost/${IMAGE_NAME}-nvidia" \
                           "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia"; do

@@ -11,7 +11,7 @@ sources:
       url: github_files:projectbluefin/umotd/releases/download/v0.3.3/umotd_0.3.3_linux_arm64
       ref: a8337de651abb2657947c30a61515542323a2677d279d05c39efbbe4d2d72730
 - kind: remote
-  url: https://raw.githubusercontent.com/projectbluefin/umotd/97520c61e8fca7eae7359bf3d329542078f17412/LICENSE
+  url: github-raw:projectbluefin/umotd/97520c61e8fca7eae7359bf3d329542078f17412/LICENSE
   filename: LICENSE
   ref: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
 

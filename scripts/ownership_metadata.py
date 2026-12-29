@@ -24,6 +24,10 @@ INTEGRATION_COMPONENT = "dakota.integration"
 INTEGRATION_PRODUCER = "dakota:integration"
 INTEGRATION_INTERVAL = "monthly"
 SCHEMA = 3
+# SELinux labels are host storage metadata applied by Podman on extraction;
+# they are not image content and must not affect export validation or fakecap
+# restoration (file capabilities remain captured).
+IGNORED_XATTRS = frozenset({"security.selinux"})
 
 
 def _fail(message: str) -> NoReturn:
@@ -57,6 +61,8 @@ def _xattrs(path: Path, expected: os.stat_result) -> dict[str, str]:
     """Read every xattr without following symlinks, including capabilities."""
     values = {}
     for name in sorted(os.listxattr(path, follow_symlinks=False)):
+        if name in IGNORED_XATTRS:
+            continue
         value = os.getxattr(path, name, follow_symlinks=False)
         values[name] = base64.b64encode(value).decode("ascii")
     current = os.lstat(path)
@@ -267,8 +273,11 @@ def _tar_xattrs(member: tarfile.TarInfo) -> dict[str, str]:
     prefix = "SCHILY.xattr."
     for key, value in member.pax_headers.items():
         if key.startswith(prefix):
+            name = key[len(prefix):]
+            if name in IGNORED_XATTRS:
+                continue
             raw = value.encode("utf-8", "surrogateescape")
-            result[key[len(prefix):]] = base64.b64encode(raw).decode("ascii")
+            result[name] = base64.b64encode(raw).decode("ascii")
     return dict(sorted(result.items()))
 
 

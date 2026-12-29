@@ -6,6 +6,9 @@ sources:
   track: v*
   ref: v1.17.7-0-g27de8cf007d639078b806018288026ddb8175476
 - kind: cargo2
+  url: crates:crates
+  git-mirrors:
+    'https://github.com/': 'github:'
   ref:
   - kind: registry
     name: addr2line
@@ -93,7 +96,7 @@ sources:
     sha: b25655df2c3cdd83c5e5b293b88acd880332b2ddadd7c30ac43144fdc0033da9
   - kind: git
     commit: 2a0176b11751b385806fd3cd184e39aec5a955e9
-    repo: https://github.com/bootc-dev/bcvk
+    repo: github:bootc-dev/bcvk
     query:
       tag: v0.22.0
     name: bcvk-qemu

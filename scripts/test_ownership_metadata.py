@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("ownership_metadata", ROOT / "scripts/ownership_metadata.py")
@@ -59,6 +60,23 @@ class OwnershipMetadataTests(unittest.TestCase):
             "entries": entries,
         }))
         return destination
+
+    def test_selinux_labels_are_ignored_but_capabilities_are_kept(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.make_root(Path(temporary))
+            release = root / "usr/lib/os-release"
+            info = os.lstat(release)
+            with mock.patch.object(metadata.os, "listxattr", return_value=["security.capability", "security.selinux"]), \
+                    mock.patch.object(metadata.os, "getxattr", return_value=b"cap") as getxattr:
+                values = metadata._xattrs(release, info)
+            self.assertEqual(values, {"security.capability": "Y2Fw"})
+            self.assertEqual(getxattr.call_count, 1)
+            member = tarfile.TarInfo("usr/lib/os-release")
+            member.pax_headers = {
+                "SCHILY.xattr.security.capability": "cap",
+                "SCHILY.xattr.security.selinux": "unconfined_u:object_r:cache_home_t:s0",
+            }
+            self.assertEqual(metadata._tar_xattrs(member), {"security.capability": "Y2Fw"})
 
     def test_finalize_and_exact_export(self):
         with tempfile.TemporaryDirectory() as temporary:

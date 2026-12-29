@@ -74,6 +74,7 @@ bst *ARGS:
     # intentional here (flags are space-separated).
     # shellcheck disable=SC2086
     podman run --rm \
+        --cgroups=disabled \
         --privileged \
         --device /dev/fuse \
         --network=host \
@@ -83,6 +84,30 @@ bst *ARGS:
         -w /src \
         "{{bst2_image}}" \
         bash -c 'bst --colors "$@"' -- ${EFFECTIVE_BST_FLAGS} {{ARGS}}
+
+# Prune superseded BuildStream artifact refs and unreferenced CAS blobs.
+# Active refs are resolved from the current graph for both image variants.
+[group('dev')]
+prune-cache *FLAGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p "${HOME}/.cache/buildstream"
+    # shellcheck disable=SC2086
+    podman run --rm \
+        --cgroups=disabled \
+        --privileged \
+        --device /dev/fuse \
+        --network=host \
+        ${BST_PODMAN_EXTRA_ARGS:-} \
+        -v "{{justfile_directory()}}:/src:rw" \
+        -v "${HOME}/.cache/buildstream:/root/.cache/buildstream:rw" \
+        -w /src \
+        "{{bst2_image}}" \
+        python3 /src/scripts/prune_buildstream_cache.py \
+            --cache /root/.cache/buildstream \
+            --gaming "{{gaming}}" \
+            --secure-boot-signing "{{secure_boot_signing}}" \
+            "$@"
 
 # Generate the Dakota Secure Boot key pair. The certificate is public and
 # committed; the kernel trusts it for modules, and users enroll it as a MOK.
@@ -148,7 +173,7 @@ payload:
 # Complete offline validation gate for gregOS Dakota developers and CI.
 [group('dev')]
 validate:
-    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py
+    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py
     bash -n scripts/fetch-upstream-boot.sh scripts/build-userspace-payload.sh scripts/payload-inner.sh
     bash -n files/gregos-overlay/root/usr/share/gregos/setup-image.sh
     bash -n files/gregos-overlay/root/usr/libexec/gregos/nix-graphics files/gregos-overlay/root/usr/libexec/gregos/nix-graphics-generate
@@ -742,6 +767,7 @@ chunkify image_ref:
     # Write the existing layer blobs directly, rather than wrapping them in
     # an archive and streaming it through podman load (coreos/chunkah#137).
     $SUDO_CMD podman run --rm \
+        --cgroups=disabled \
         --pull never \
         --security-opt label=type:unconfined_t \
         -v "${MERGED}:/chunkah:ro" \
@@ -1106,7 +1132,7 @@ lint:
     fi
 
     echo "==> Linting {{image_name}}:{{image_tag}} with bootc container lint..."
-    $SUDO_CMD podman run --rm --privileged --pull=never \
+    $SUDO_CMD podman run --rm --cgroups=disabled --privileged --pull=never \
         "{{image_name}}:{{image_tag}}" \
         bootc container lint
 
@@ -1126,7 +1152,7 @@ swap-audit:
     fi
 
     echo "==> Auditing swap/zram configuration in {{image_name}}:{{image_tag}}..."
-    $SUDO_CMD podman run --rm --pull=never \
+    $SUDO_CMD podman run --rm --cgroups=disabled --pull=never \
         "{{image_name}}:{{image_tag}}" \
         bash -c '
         set -uo pipefail
@@ -1205,7 +1231,7 @@ avatar-audit:
     fi
 
     echo "==> Auditing user-avatar configuration in {{image_name}}:{{image_tag}}..."
-    $SUDO_CMD podman run --rm --pull=never \
+    $SUDO_CMD podman run --rm --cgroups=disabled --pull=never \
         "{{image_name}}:{{image_tag}}" \
         bash -c '
         set -uo pipefail
