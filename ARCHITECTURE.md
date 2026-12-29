@@ -105,8 +105,6 @@ file) persists across runs:
 
 - `permacache/buildstream` — BuildStream CAS, artifacts and source repositories;
   pre-pull and build only fetch additions/changes from upstream.
-- `permacache/containers` — rootful Podman storage for the builder (reuses the
-  bst2 and Fedora payload images; build images are pruned after each run).
 - `permacache/boot/<variant>/<key>` — extracted upstream signed boot roots keyed
   by pinned image digest; when a pin is unchanged the script restores from this
   cache instead of pulling the ~10 GB image, and when a pin changes it updates
@@ -115,4 +113,11 @@ file) persists across runs:
   cached GitHub release/source downloads keyed by release URL or commit SHA, so
   payload rebuilds reuse downloads and pick up upstream updates when versions
   or branch commits change.
-- `permacache/scratch` — transient chunkify scratch, cleaned after each run.
+
+Rootful Podman storage and chunkify scratch live on the Docker host's local
+filesystem at `/var/home/psygreg/.cache/gregos-runner/{containers,work}` rather
+than on the SMB/CIFS hdd1 share: CIFS rounds nanosecond mtimes (for example
+`123456789` ns to `123456700` ns), which makes the exact `os-release` metadata
+check in `scripts/ownership_metadata.py` reject an otherwise valid export. The
+local container store keeps reusable base images across runs; its build images
+are pruned and the scratch directory is emptied after each run.

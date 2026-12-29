@@ -90,9 +90,23 @@ jobs:
           # Persistent cache directory mounted from the runner compose file.
           host_permacache="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/permacache"}}{{.Source}}{{end}}{{end}}' "$(hostname)")"
           [[ -n "$host_permacache" ]] || { echo "Runner /permacache is not mounted; add ./permacache:/permacache to the runner compose and recreate it" >&2; exit 1; }
-          mkdir -p /permacache/buildstream /permacache/containers /permacache/scratch /permacache/boot /permacache/payload
-          [[ -w /permacache/buildstream && -w /permacache/containers ]] \
+          mkdir -p /permacache/buildstream /permacache/boot /permacache/payload
+          [[ -w /permacache/buildstream && -w /permacache/boot && -w /permacache/payload ]] \
             || { echo "/permacache is not writable by the runner" >&2; exit 1; }
+
+          # Podman storage and chunkify scratch MUST NOT use the SMB/CIFS hdd1
+          # share. CIFS rounds timestamps (e.g. 123456789 ns -> 123456700 ns),
+          # which makes the exact os-release metadata check in
+          # ownership_metadata.py reject an otherwise valid export. Keep them
+          # on the Docker host's local filesystem; Docker resolves these paths
+          # on the host, not inside this runner container.
+          host_local_root="/var/home/psygreg/.cache/gregos-runner"
+          host_containers="${host_local_root}/containers"
+          host_scratch="${host_local_root}/work"
+          docker run --rm --entrypoint mkdir \
+            -v "$host_containers:/var/lib/containers" \
+            -v "$host_scratch:/var/tmp" \
+            myoung34/github-runner:latest -p /var/lib/containers /var/tmp
 
           rm -rf /tmp/github-runner/.gregos-cache /tmp/github-runner/.gregos-containers /tmp/github-runner/.gregos-scratch
 
@@ -103,8 +117,8 @@ jobs:
             -v "$host_ws:$GITHUB_WORKSPACE" \
             -v "$host_permacache:/permacache" \
             -v "$host_permacache/buildstream:/root/.cache/buildstream" \
-            -v "$host_permacache/containers:/var/lib/containers" \
-            -v "$host_permacache/scratch:/var/tmp" \
+            -v "$host_containers:/var/lib/containers" \
+            -v "$host_scratch:/var/tmp" \
             myoung34/github-runner:latest infinity
 
           docker cp "$(command -v just)" "$BUILDER:/usr/local/bin/just"
@@ -341,9 +355,10 @@ jobs:
             --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia@${NVIDIA_DIGEST}"
 
       # Leave nothing transient behind on the self-hosted runner. Persistent
-      # upstream caches in /permacache/{buildstream,containers,boot} are kept
-      # across runs; only build images, chunkify scratch, workspace outputs and
-      # the privileged builder container are removed.
+      # upstream caches in /permacache/{buildstream,boot,payload} are kept
+      # across runs; the local Podman store keeps reusable base images. Build
+      # images, chunkify scratch, workspace outputs and the privileged builder
+      # container are removed.
       - name: Clean up build artifacts
         if: always()
         shell: bash
@@ -361,13 +376,14 @@ jobs:
                   done
               done
               podman image prune -f >/dev/null 2>&1 || true
+              find /var/tmp -mindepth 1 -maxdepth 1 -exec chmod -R u+rwX {} + 2>/dev/null || true
+              find /var/tmp -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
             ' || true
           fi
           docker rm -f "$builder" >/dev/null 2>&1 || true
 
           for d in /permacache/scratch/gregos-chunkify-* \
-                   /permacache/scratch/tmp.* \
-                   /permacache/containers/gregos-chunkify-*; do
+                   /permacache/scratch/tmp.*; do
             [ -e "$d" ] || continue
             chmod -R u+rwX "$d" 2>/dev/null || true
             rm -rf "$d" 2>/dev/null || true

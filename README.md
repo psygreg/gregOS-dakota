@@ -122,11 +122,13 @@ Low-resource builds use [`ci/buildstream.conf`](ci/buildstream.conf) with one
 scheduler builder and `max-jobs: 1`; a 4 GB RAM server works with swap, but
 expect slow builds. The workflow cleans the exported checkouts, extracted boot
 workspace copies, payload root, ownership sidecars, build images and chunkify
-scratch after every run. The self-hosted runner keeps its reusable caches in
-`./permacache` next to the runner compose file (BuildStream cache, rootful
-Podman image storage, extracted signed boot roots keyed by digest, and payload
-dnf/GitHub asset caches); remove subdirectories there only when you intend a
-cold rebuild.
+scratch after every run. The self-hosted runner keeps its reusable `/permacache`
+caches next to the runner compose file (BuildStream cache, extracted signed boot
+roots keyed by digest, and payload dnf/GitHub asset caches); rootful Podman
+storage and chunkify scratch stay on the host's local
+`~/.cache/gregos-runner/{containers,work}` filesystem because the SMB/CIFS
+share rounds timestamps and breaks the ownership export validation. Remove
+`/permacache` subdirectories only when you intend a cold rebuild.
 
 ## Repository layout
 
