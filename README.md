@@ -91,12 +91,14 @@ chunkify and lint), `just`, python3, jq, curl, gcc, ~150+ GB free disk for
 chunkify, and network access.
 
 ```bash
-# 1. Extract the pinned upstream signed boot layer (uses podman, cleans up the
-#    pulled ~10 GB images after extracting only the boot files)
+# 1. Extract the pinned upstream signed boot layer (cached under
+#    PERMACACHE_DIR/boot keyed by the pinned digest; a pin change pulls the
+#    new ~10 GB image and replaces the cached extraction)
 just fetch-boot
 
 # 2. Build the userspace payload (Fedora 45 container) into
-#    files/gregos-payload/root
+#    files/gregos-payload/root; with PERMACACHE_DIR set, dnf packages and
+#    GitHub release/source downloads are reused and updated incrementally
 just payload
 
 # 3. Build both images with BuildStream (only gregOS elements rebuild;
@@ -107,7 +109,6 @@ just build
 #    sequence used by the weekly self-hosted job)
 just export default
 just export nvidia
-sudo rm -rf ~/.cache/buildstream
 just chunkify localhost/gregos-dakota:latest
 just chunkify localhost/gregos-dakota-nvidia:latest
 BUILD_IMAGE_NAME=gregos-dakota just lint
@@ -119,9 +120,13 @@ just validate
 
 Low-resource builds use [`ci/buildstream.conf`](ci/buildstream.conf) with one
 scheduler builder and `max-jobs: 1`; a 4 GB RAM server works with swap, but
-expect slow builds. The workflow cleans the BuildStream cache, exported
-checkouts, extracted boot files, payload root, ownership sidecars, local images
-and dangling podman layers after every run.
+expect slow builds. The workflow cleans the exported checkouts, extracted boot
+workspace copies, payload root, ownership sidecars, build images and chunkify
+scratch after every run. The self-hosted runner keeps its reusable caches in
+`./permacache` next to the runner compose file (BuildStream cache, rootful
+Podman image storage, extracted signed boot roots keyed by digest, and payload
+dnf/GitHub asset caches); remove subdirectories there only when you intend a
+cold rebuild.
 
 ## Repository layout
 

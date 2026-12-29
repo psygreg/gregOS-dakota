@@ -94,6 +94,25 @@ the public Bluefin/GBM/FDSDK caches. Custom elements are in
 `elements/gregos/`. `.github/workflows/build.yml` runs on `[self-hosted]` on
 the Tuesday schedule, uses `ci/buildstream.conf` (one builder, one job per
 element, no build trees), builds both variants in one session, exports them,
-drops the BuildStream cache, chunkifies and lints sequentially, pushes to GHCR,
-optionally signs with Cosign when `SIGNING_SECRET` exists, and always cleans up
-generated files and local images.
+chunkifies and lints sequentially, pushes to GHCR, optionally signs with
+Cosign when `SIGNING_SECRET` exists, and always cleans up transient outputs and
+local build images.
+
+The runner is an unprivileged container on rootless Docker, so the workflow
+launches a privileged sibling builder through the mounted Docker socket.
+`/permacache` (bind-mounted from `./permacache` next to the runner compose
+file) persists across runs:
+
+- `permacache/buildstream` — BuildStream CAS, artifacts and source repositories;
+  pre-pull and build only fetch additions/changes from upstream.
+- `permacache/containers` — rootful Podman storage for the builder (reuses the
+  bst2 and Fedora payload images; build images are pruned after each run).
+- `permacache/boot/<variant>/<key>` — extracted upstream signed boot roots keyed
+  by pinned image digest; when a pin is unchanged the script restores from this
+  cache instead of pulling the ~10 GB image, and when a pin changes it updates
+  the cache and removes the old entry.
+- `permacache/payload` — Fedora dnf/libdnf5 package and metadata caches plus
+  cached GitHub release/source downloads keyed by release URL or commit SHA, so
+  payload rebuilds reuse downloads and pick up upstream updates when versions
+  or branch commits change.
+- `permacache/scratch` — transient chunkify scratch, cleaned after each run.

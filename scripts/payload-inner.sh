@@ -7,7 +7,8 @@ set -euo pipefail
 
 OUT=/out
 LTCACHE=/var/tmp/lt-cache
-mkdir -p "$OUT" "$LTCACHE"
+ASSET_CACHE="${GREGOS_ASSET_CACHE:-/var/tmp/gregos-assets}"
+mkdir -p "$OUT" "$LTCACHE" "$ASSET_CACHE/downloads" "$ASSET_CACHE/src"
 rm -rf "$OUT"/* "$OUT"/.[!.]* 2>/dev/null || true
 
 export LC_ALL=C
@@ -21,6 +22,28 @@ gh_curl() {
 }
 gh_latest() {
     gh_curl "https://api.github.com/repos/$1/releases/latest"
+}
+gh_main_sha() {
+    gh_curl "https://api.github.com/repos/$1/commits/main" | jq -r '.sha // empty'
+}
+cached_url_path() {
+    local url="$1" key cache_file tmp
+    key="$(printf '%s' "$url" | sha256sum | cut -d' ' -f1)"
+    cache_file="$ASSET_CACHE/downloads/$key"
+    if [[ ! -s "$cache_file" ]]; then
+        echo "== downloading $url" >&2
+        tmp="$cache_file.tmp.$$"
+        curl -fsSL "$url" -o "$tmp"
+        mv "$tmp" "$cache_file"
+    else
+        echo "== cached: $url" >&2
+    fi
+    printf '%s' "$cache_file"
+}
+fetch_cached_url() {
+    local url="$1" dest="$2" file
+    file="$(cached_url_path "$url")"
+    install -D -m 0644 "$file" "$dest"
 }
 
 echo "== installing Fedora 45 packages =="
@@ -128,7 +151,7 @@ done
 echo "== fetching LinuxToys / helpers =="
 lt_url="$(gh_latest psygreg/linuxtoys | jq -r '.assets[] | select(.name | test("linuxtoys-.*\\.x86_64\\.rpm$")) | .browser_download_url' | head -n1)"
 [[ -n "$lt_url" ]] || { echo "FATAL: LinuxToys RPM URL missing" >&2; exit 1; }
-curl -fsSL "$lt_url" -o "$LTCACHE/linuxtoys.rpm"
+fetch_cached_url "$lt_url" "$LTCACHE/linuxtoys.rpm"
 rm -rf "$LTCACHE/lt-root" && mkdir -p "$LTCACHE/lt-root"
 (cd "$LTCACHE/lt-root" && rpm2cpio "$LTCACHE/linuxtoys.rpm" | cpio -idmu --quiet)
 cp -a "$LTCACHE/lt-root/usr/." "$OUT/usr/"
@@ -136,44 +159,51 @@ cp -a "$LTCACHE/lt-root/usr/." "$OUT/usr/"
 # niri-resume
 nr_url="$(gh_latest psygreg/niri-resume | jq -r '.assets[] | select(.name == "niri-resume") | .browser_download_url' | head -n1)"
 [[ -n "$nr_url" ]] || { echo "FATAL: niri-resume asset missing" >&2; exit 1; }
-curl -fsSL "$nr_url" -o "$OUT/usr/bin/niri-resume"
+fetch_cached_url "$nr_url" "$OUT/usr/bin/niri-resume"
 chmod 0755 "$OUT/usr/bin/niri-resume"
 
 # latencydevil
 ld_url="$(gh_latest psygreg/latencydevil | jq -r '.assets[] | select(.name == "latencydevil") | .browser_download_url' | head -n1)"
 [[ -n "$ld_url" ]] || { echo "FATAL: latencydevil asset missing" >&2; exit 1; }
-curl -fsSL "$ld_url" -o "$OUT/usr/bin/latencydevil"
+fetch_cached_url "$ld_url" "$OUT/usr/bin/latencydevil"
 chmod 0755 "$OUT/usr/bin/latencydevil"
 
 # starship (musl static)
 st_url="$(gh_latest starship/starship | jq -r '.assets[] | select(.name == "starship-x86_64-unknown-linux-musl.tar.gz") | .browser_download_url' | head -n1)"
 [[ -n "$st_url" ]] || { echo "FATAL: starship asset missing" >&2; exit 1; }
 mkdir -p "$LTCACHE/starship"
-curl -fsSL "$st_url" | tar -xz -C "$LTCACHE/starship"
+st_tar="$(cached_url_path "$st_url")"
+tar -xz -C "$LTCACHE/starship" -f "$st_tar"
 install -Dm755 "$LTCACHE/starship/starship" "$OUT/usr/bin/starship"
 
 # JetBrainsMono Nerd Font
 font_url="$(gh_latest ryanoasis/nerd-fonts | jq -r '.assets[] | select(.name == "JetBrainsMono.tar.xz") | .browser_download_url' | head -n1)"
 [[ -n "$font_url" ]] || { echo "FATAL: JetBrainsMono Nerd Font asset missing" >&2; exit 1; }
 rm -rf "$LTCACHE/font" && mkdir -p "$LTCACHE/font"
-curl -fsSL "$font_url" | tar -xJ -C "$LTCACHE/font"
+font_tar="$(cached_url_path "$font_url")"
+tar -xJ -C "$LTCACHE/font" -f "$font_tar"
 install -d "$OUT/usr/share/fonts/JetBrainsMonoNerdFont"
 find "$LTCACHE/font" -maxdepth 1 -type f -name '*.ttf' -exec cp -a {} "$OUT/usr/share/fonts/JetBrainsMonoNerdFont/" \;
 
-# sloth-bash defaults
+# sloth-bash defaults (pin the branch to its current commit so cached files
+# are reused until upstream actually moves).
+sloth_sha="$(gh_main_sha psygreg/sloth-bash || true)"
+sloth_ref="${sloth_sha:-main}"
 install -d "$OUT/usr/share/gregos/skel"
 for f in sloth-bash alias-list; do
-    curl -fsSL "https://raw.githubusercontent.com/psygreg/sloth-bash/main/$f" \
-        -o "$OUT/usr/share/gregos/skel/$f"
+    fetch_cached_url "https://raw.githubusercontent.com/psygreg/sloth-bash/${sloth_ref}/$f" \
+        "$OUT/usr/share/gregos/skel/$f"
 done
-curl -fsSL "https://raw.githubusercontent.com/psygreg/sloth-bash/main/starship.toml" \
-    -o "$OUT/usr/share/gregos/skel/starship.toml"
+fetch_cached_url "https://raw.githubusercontent.com/psygreg/sloth-bash/${sloth_ref}/starship.toml" \
+    "$OUT/usr/share/gregos/skel/starship.toml"
 
 # NiriMod (pure Python GTK4/libadwaita; replaces the Nix-installed copy)
 echo "== fetching NiriMod =="
+nm_sha="$(gh_main_sha srinivasr/nirimod || true)"
+nm_ref="${nm_sha:-main}"
 rm -rf "$LTCACHE/nirimod" && mkdir -p "$LTCACHE/nirimod"
-curl -fsSL "https://github.com/srinivasr/nirimod/archive/refs/heads/main.tar.gz" \
-    | tar -xz -C "$LTCACHE/nirimod"
+nm_tar="$(cached_url_path "https://github.com/srinivasr/nirimod/archive/${nm_ref}.tar.gz")"
+tar -xz -C "$LTCACHE/nirimod" -f "$nm_tar"
 NM_SRC="$(find "$LTCACHE/nirimod" -maxdepth 1 -mindepth 1 -type d | head -n1)"
 install -d "$OUT/usr/lib/gregos/nirimod-src"
 cp -a "$NM_SRC/nirimod" "$OUT/usr/lib/gregos/nirimod-src/"

@@ -11,9 +11,23 @@ mkdir -p "$repo/files/gregos-payload"
 rm -rf "$out"
 mkdir -p "$out"
 
+podman_args=()
+if [[ -n "${PERMACACHE_DIR:-}" ]]; then
+    cache="${PERMACACHE_DIR%/}/payload"
+    mkdir -p "$cache/dnf" "$cache/libdnf5" \
+        "$cache/assets/downloads" "$cache/assets/src"
+    podman_args+=(
+        -e GREGOS_ASSET_CACHE=/var/cache/gregos-assets
+        -v "$cache/dnf:/var/cache/dnf:Z"
+        -v "$cache/libdnf5:/var/cache/libdnf5:Z"
+        -v "$cache/assets:/var/cache/gregos-assets:Z"
+    )
+fi
+
 podman run --rm \
     --network=host \
     -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
+    "${podman_args[@]}" \
     -v "$repo/scripts/payload-inner.sh:/payload-inner.sh:ro,Z" \
     -v "$out:/out:Z" \
     --entrypoint /bin/bash \
