@@ -5,7 +5,8 @@ depends:
   - oci/os-release.bst
 
   - freedesktop-sdk.bst:components/linux-firmware.bst
-  - core/ntsync-modules-load.bst
+  # gnomeos-deps/ntsync.bst (via bluefin/deps.bst) already installs
+  # /usr/lib/modules-load.d/ntsync.conf; no duplicate element needed.
   # The kernel, modules and initramfs ship in the boot layer
   # (oci/layers/boot.bst), so this stack never depends on secure_boot_signing.
 

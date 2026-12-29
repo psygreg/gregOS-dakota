@@ -11,6 +11,19 @@ build-depends:
 variables:
   strip-binaries: ""
 
+# common.bst (projectbluefin/common) now ships the same firstboot-date and
+# booted-image units; this element intentionally overrides them with Dakota's
+# versions and keeps bluefin-remove-installer.service.
+public:
+  bst:
+    overlap-whitelist:
+    - /usr/bin/ublue-firstboot-date
+    - /usr/lib/systemd/system/ublue-booted-image.service
+    - /usr/lib/systemd/system/ublue-firstboot-date.path
+    - /usr/lib/systemd/system/ublue-firstboot-date.service
+    - /usr/lib/systemd/system/multi-user.target.wants/ublue-booted-image.service
+    - /usr/lib/systemd/system/multi-user.target.wants/ublue-firstboot-date.path
+
 config:
   install-commands:
   - install -Dm644 ublue-firstboot-date.service "%{install-root}/usr/lib/systemd/system/ublue-firstboot-date.service"
