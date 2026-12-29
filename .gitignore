@@ -44,3 +44,5 @@ files/gregos-payload/root/
 !files/gregos-payload/.keep
 logs/
 buildstream-ci.conf
+
+cosign.key

@@ -50,12 +50,13 @@ echo "== installing Fedora 45 packages =="
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
     greetd noctalia xwayland-satellite snapd squashfuse busybox \
     nix nix-daemon nix-legacy patchelf binutils jq curl tar zstd xz \
-    cpio rpm2cpio \
-    adw-gtk3-theme adwaita-cursor-theme adwaita-icon-theme \
-    blackbox-terminal
+    cpio rpm2cpio adw-gtk3-theme blackbox-terminal
 
 # niri: upstream maintainer COPR (Fedora 26.04 lacks the Smithay damage fix).
-dnf5 install -y \
+# Do not pull niri's weak desktop recommendations (waybar/mako/sway*/fuzzel/
+# alacritty/gnome-keyring/xdg-desktop-portal-gnome); Noctalia provides the
+# shell and Dakota already ships the XDG portal/oo7/secret-service stack.
+dnf5 install -y --refresh --setopt=install_weak_deps=False \
     --repofrompath="gregos-niri-git,https://download.copr.fedorainfracloud.org/results/yalter/niri-git/fedora-45-x86_64/" \
     --setopt='gregos-niri-git.gpgkey=https://download.copr.fedorainfracloud.org/results/yalter/niri-git/pubkey.gpg' \
     --setopt='gregos-niri-git.repo_gpgcheck=0' \
@@ -68,7 +69,7 @@ if [[ "$(rpm -q --qf '%{VERSION}' niri)" == "26.04" ]]; then
 fi
 
 # noctalia-greeter is in Terra; use a transient repo (do not modify image repos).
-dnf5 install -y --refresh \
+dnf5 install -y --refresh --setopt=install_weak_deps=False \
     --repofrompath="terra,https://repos.fyralabs.com/terra45" \
     --setopt='terra.gpgcheck=0' \
     --setopt='terra.repo_gpgcheck=0' \
@@ -79,8 +80,7 @@ dnf5 install -y --refresh \
 PKGS=(
     greetd noctalia noctalia-greeter xwayland-satellite niri
     snapd squashfuse busybox nix nix-core nix-daemon nix-legacy nix-system
-    adw-gtk3-theme adwaita-cursor-theme adwaita-icon-theme
-    blackbox-terminal
+    adw-gtk3-theme blackbox-terminal
 )
 # Include packages owning the binaries we rely on (niri libs, nix libs, etc.).
 for p in /usr/bin/niri /usr/bin/niri-session /usr/bin/noctalia \
@@ -229,6 +229,13 @@ core_re='^(linux-vdso|ld-linux|libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\
 # glibc, graphics loaders/drivers (variant-specific Mesa/NVIDIA), PAM (module
 # path), systemd/udev and Wayland/PipeWire protocol libraries.
 system_re='^(libEGL|libGL|libGLX|libGLESv1_CM|libGLESv2|libOpenGL|libGLdispatch|libgbm|libdrm|libvulkan|libwayland-client|libwayland-server|libwayland-egl|libwayland-cursor|libpam\.so|libsystemd\.so|libudev\.so)(\.so|$)'
+# Dakota's GNOME 51 / FDSDK SDK ships the same desktop stack as Fedora 45
+# (GTK 4.24.2, GTK 3.24.52, libadwaita 1.10.0, VTE 0.84.3, gnome-desktop 51.0,
+# gdk-pixbuf 2.44.x, GStreamer, PipeWire, libinput, GeoClue, UPower, Colord,
+# GLib/Cairo/Pango, libsecret, libsoup 3, JSON-GLib, GLycin, oo7/GCR4, Adwaita
+# icons/cursors). Use the base copies instead of bundling duplicate libraries.
+system_re="$system_re"'|^lib(glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|girepository-2\.0|cairo|cairo-gobject|pango-1\.0|pangocairo-1\.0|pangoft2-1\.0|harfbuzz|fontconfig|freetype|gdk_pixbuf-2\.0|atk-1\.0|atk-bridge-2\.0|atspi|gtk-4|gtk-3|gdk-3|adwaita-1|vte-2\.91-gtk4|vte-2\.91|gnome-desktop-3|gnome-desktop-4|gnome-bg-4|glycin|glycin-gtk4|json-glib-1\.0|libsecret-1|libsoup-3\.0|libxml2|libnotify|libinput|libevdev|libseat|libwacom|libxkbcommon|geoclue-2|colord|upower-glib|pipewire-0\.3|spa-0\.2|wireplumber-0\.5|polkit-gobject-1|polkit-agent-1|gcr-4)(\.so|$)'
+system_re="$system_re"'|^lib(gst[a-z0-9-]*-1\.0|gstreamer-1\.0)(\.so|$)'
 system_re="$system_re"'|^lib(EGL_mesa|GLX_mesa|EGL_nvidia|GLX_nvidia)'
 
 declare -A seen=()
