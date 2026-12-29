@@ -1,0 +1,46 @@
+# Ignore Python local cache across repo
+**/__pycache__/
+
+# Debug session artifacts
+debug-session/
+
+# Ignore BuildStream local state
+.bst
+.bst2
+.cache/*
+
+*.img
+*.raw
+*.tar
+.ovmf-vars.fd
+.build-out
+.build-iso
+.build-ownership/
+.build-ownership-source/
+
+# Local AI agent state (opencode sessions, drafts)
+# Skills are committed; everything else is ignored
+.opencode/*
+!.opencode/skills/
+
+# Git worktrees
+.worktrees/
+files/xattr-db/
+files/fakecap/fakecap-restore
+
+# Secure Boot signing key, written by CI or just secure-boot-keygen
+files/boot-keys/private/*
+!files/boot-keys/private/.keep
+
+# scripts/update_sources.py stages patched sources here to check them.
+/.source-check/
+
+# gregOS generated upstream signed boot files and userspace payload
+files/upstream-boot/default/root/*
+!files/upstream-boot/default/root/.keep
+files/upstream-boot/nvidia/root/*
+!files/upstream-boot/nvidia/root/.keep
+files/gregos-payload/root/
+!files/gregos-payload/.keep
+logs/
+buildstream-ci.conf

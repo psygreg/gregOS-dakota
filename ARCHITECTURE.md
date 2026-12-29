@@ -1,0 +1,99 @@
+# gregOS Dakota architecture
+
+This repository is a BuildStream fork of `projectbluefin/dakota` at the
+upstream `testing` snapshot matching the pinned signed boot image digests in
+`pin/upstream-boot.env` (upstream image revision 27f9304).
+
+## Image composition
+
+```
+oci/bluefin.bst (script)
+├── oci/bluefin-base.bst (base OCI, no kernel/modules)
+│   ├── oci/layers/bluefin.bst (compose)
+│   │   └── oci/layers/bluefin-stack.bst (integration)
+│   │       ├── bluefin/deps.bst (stack)
+│   │       │   ├── gnome-build-meta.bst:gnomeos-deps/deps.bst
+│   │       │   │   └── core/meta-gnome-core-shell.bst override (minimal, no shell/GDM)
+│   │       │   ├── gnome-build-meta.bst:core/meta-gnome-core-apps.bst override (nautilus, gnome-disk-utility only)
+│   │       │   ├── gaming/deps.bst (Dakota gaming stack)
+│   │       │   ├── bluefin-nvidia/nvidia-drivers.bst userspace only (NVIDIA variant)
+│   │       │   ├── gregos/userspace-payload.bst (generated local source)
+│   │       │   └── gregos/overlay.bst (system_files/dotfiles/PAM/units/kargs)
+│   │       └── ...
+│   └── oci/chunkah/bluefin.bst ownership sidecar
+└── oci/layers/boot.bst (boot layer script + include/boot-layer.yml verification)
+    └── oci/layers/boot-stack.bst -> gregos/pinned-boot.bst
+        (byte-for-byte upstream signed kernel/modules/initramfs/EFI/cert/lockdown)
+
+oci/bluefin-nvidia.bst
+└── oci/layers/bluefin-nvidia-boot.bst
+    └── oci/layers/bluefin-nvidia-boot-stack.bst -> gregos/pinned-boot-nvidia.bst
+```
+
+The boot layer is a separate OCI top layer; `oci/bluefin-base.bst` and
+`oci/bluefin-nvidia-base.bst` explicitly forbid `/usr/lib/modules` in the base,
+which our populated payload does not violate.
+
+## Why the boot layer is pinned
+
+The upstream key lives only in the `projectbluefin/dakota` repository secret.
+The fork reuses the upstream **signed artifacts** from the published signed
+gaming images instead of rebuilding/signing the kernel and modules, so
+`include/boot-layer.yml` verifies them against the same public certificate. The
+NVIDIA kernel modules likewise come from the pinned signed NVIDIA image; our
+`nvidia-drivers.bst` only extracts the userspace bundle. Any future change to
+the kernel or out-of-tree modules requires re-pinning (or a fork signing key,
+which would no longer be EAC2-well-known).
+
+EAC Linux v2 additionally requires every boot-chain key to be in Epic's
+well-known list. As of the pinned upstream build, Dakota's key is still
+`WAIT` in upstream `dakota-secure-boot check`; this fork inherits that state.
+
+## Userspace payload
+
+Because the self-hosted target has 4 GB RAM and few cores, and because the
+Dakota base has no RPM/dnf, `scripts/build-userspace-payload.sh` assembles the
+gregOS-specific userspace in a throwaway Fedora 45 container:
+
+- niri (COPR), Noctalia + Noctalia Greeter (Fedora/Terra), greetd,
+  xwayland-satellite, blackbox-terminal
+- snapd, squashfuse, busybox, Nix 2.35
+- LinuxToys RPM, niri-resume, latencydevil, JetBrainsMono Nerd Font, starship
+- sloth-bash defaults and NiriMod (pure Python GTK4/libadwaita)
+- private ELF closure at `/usr/lib/gregos/fedora/lib` with patched RPATH,
+  excluding glibc, the graphics stack, PAM and systemd/udev so the applications
+  use Dakota's running GPU/PAM/session stack
+
+The result is a local-source BuildStream element. No Fedora binaries are
+downloaded by BuildStream itself; the workflow builds the payload before
+starting BuildStream and the cleanup step removes it after export.
+
+## Runtime setup (`setup-image.sh`)
+
+`bluefin-base.bst` and `bluefin-nvidia-base.bst` run
+`/layer/usr/share/gregos/setup-image.sh` before `prepare-image.sh`:
+
+- installs niri/Noctalia dotfiles into `/etc`, `/usr/share/gregos` and
+  `/etc/skel`
+- installs password-only `greetd` and `login` PAM stacks with `pam_oo7`
+- enables gregOS/Nix/Snap/greetd/oo7 units via image-owned `/etc` symlinks
+- masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
+- rewrites the Fedora noctalia-greeter tmpfiles/PAM conflict, sets `/snap`
+  symlink and snap-confine setuid fallback
+- removes the base `20-zswap.toml` karg; our `20-gregos-zswap.toml` sets zswap
+  without the removed kernel 7.x `zpool` parameter
+- removes the unwanted Flatpak preinstall files and leaves the Helium/Resources
+  declarations installed by `overlay.bst`
+- refuses to finish if GNOME shell or GDM leaked back in
+
+## BuildStream cache and CI
+
+`project.conf` keeps the upstream project name, options, junctions and
+read-only artifact/source servers, so unchanged upstream elements resolve from
+the public Bluefin/GBM/FDSDK caches. Custom elements are in
+`elements/gregos/`. `.github/workflows/build.yml` runs on `[self-hosted]` on
+the Tuesday schedule, uses `ci/buildstream.conf` (one builder, one job per
+element, no build trees), builds both variants in one session, exports them,
+drops the BuildStream cache, chunkifies and lints sequentially, pushes to GHCR,
+optionally signs with Cosign when `SIGNING_SECRET` exists, and always cleans up
+generated files and local images.

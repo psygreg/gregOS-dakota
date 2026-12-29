@@ -1,0 +1,3 @@
+// Managed by gregOS. The shipped default stays empty on purpose: Niri then
+// uses its stock colors until the user picks a theme in Noctalia, whose niri
+// template writes the active palette to this file in the user's config.

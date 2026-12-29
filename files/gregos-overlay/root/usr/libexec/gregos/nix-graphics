@@ -1,0 +1,112 @@
+#!/bin/bash
+#
+# Expose the host graphics/compute driver bundles at the NixOS runtime paths:
+#
+#   /run/opengl-driver     64-bit host drivers
+#   /run/opengl-driver-32  32-bit host drivers
+#
+# On gregOS Dakota the bundle is generated once per GPU driver stack into
+# /var/lib/gregos/nix-graphics{,-32} (see nix-graphics-generate) because the
+# image is immutable; the state directory is reused across boots until the
+# Mesa/NVIDIA userspace file names or kernel change.
+set -euo pipefail
+
+bundle64="${1:-/usr/lib/gregos/nix-graphics}"
+runtime64="${2:-/run/opengl-driver}"
+bundle32="${3:-/usr/lib/gregos/nix-graphics-32}"
+runtime32="${4:-/run/opengl-driver-32}"
+
+case "${runtime64}:${runtime32}" in
+    /run/?*:/run/?*|/tmp/?*:/tmp/?*) ;;
+    *)
+        echo "refusing unsafe runtime path: ${runtime64}:${runtime32}" >&2
+        exit 1
+        ;;
+esac
+
+cleanup_legacy_environment() {
+    local env_file=/etc/environment
+    if [[ -f "${env_file}" ]]; then
+        sed -i -E '/^(LD_LIBRARY_PATH|LIBGL_DRIVERS_PATH|LIBVA_DRIVERS_PATH|VDPAU_DRIVER_PATH|VK_DRIVER_FILES|VK_ICD_FILENAMES|__EGL_VENDOR_LIBRARY_FILENAMES|__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS|OCL_ICD_VENDORS)=.*\/run\/opengl-driver/d' \
+            "${env_file}" || true
+        sed -i -E '/^__GLX_VENDOR_LIBRARY_NAME=nvidia$/d' "${env_file}" || true
+    fi
+    rm -f -- \
+        /etc/profile.d/20-gregos-nix-graphics.sh \
+        /etc/environment.d/20-gregos-nix-graphics.conf \
+        /usr/lib/environment.d/20-gregos-nix-graphics.conf \
+        /usr/lib/environment.d/20-gregos-nix-nvidia.conf 2>/dev/null || true
+}
+cleanup_legacy_environment
+
+# Build the bundles lazily when the image does not ship prebuilt copies.
+ensure_bundle() {
+    local state=/var/lib/gregos
+    local stamp="${state}/nix-graphics.stamp"
+    local want
+    want="$(
+        {
+            uname -r
+            find /usr/lib/x86_64-linux-gnu /usr/lib/i386-linux-gnu -maxdepth 4 \
+                \( -name 'libgallium-*.so*' -o -name 'libnvidia-glcore.so.*' \
+                   -o -name 'libvulkan_*.so*' \) -printf '%p %s\n' 2>/dev/null \
+                | sort
+        } | sha256sum | awk '{print $1}'
+    )"
+    if [[ -r "${bundle64}/libs.list" && -f "${stamp}" && "$(cat "${stamp}")" == "${want}" ]]; then
+        return 0
+    fi
+    echo "gregos-nix-graphics: generating host graphics bundles"
+    install -d "${state}"
+    rm -rf "${state}/nix-graphics" "${state}/nix-graphics-32"
+    NIX_GRAPHICS_BUNDLE_ROOT="${state}" /usr/libexec/gregos/nix-graphics-generate
+    printf '%s\n' "${want}" > "${stamp}"
+    bundle64="${state}/nix-graphics"
+    bundle32="${state}/nix-graphics-32"
+}
+
+if [[ ! -r "${bundle64}/libs.list" ]]; then
+    ensure_bundle
+fi
+
+mount_bundle() {
+    local bundle="$1" runtime="$2" rel
+    if [[ ! -r "${bundle}/libs.list" ]]; then
+        echo "host graphics bundle is missing: ${bundle}/libs.list" >&2
+        return 1
+    fi
+    while IFS= read -r rel; do
+        [[ -n "${rel}" ]] || continue
+        if [[ ! -e "${bundle}/${rel}" ]]; then
+            echo "host graphics bundle file is missing: ${bundle}/${rel}" >&2
+            return 1
+        fi
+    done < "${bundle}/libs.list"
+
+    if [[ ! -L "${runtime}" ]] && mountpoint -q "${runtime}"; then
+        umount -l "${runtime}"
+    fi
+    rm -rf "${runtime}"
+    install -d "${runtime}"
+    mount --bind "${bundle}" "${runtime}"
+    mount -o remount,bind,ro "${runtime}" \
+        || echo "warning: could not remount ${runtime} read-only" >&2
+    echo "Bind-mounted ${runtime} to ${bundle}"
+}
+
+# Re-check bundle path after ensure_bundle potentially switched to /var/lib.
+if [[ ! -r "${bundle64}/libs.list" && -r /var/lib/gregos/nix-graphics/libs.list ]]; then
+    bundle64=/var/lib/gregos/nix-graphics
+    bundle32=/var/lib/gregos/nix-graphics-32
+fi
+
+mount_bundle "${bundle64}" "${runtime64}"
+
+if [[ -r "${bundle32}/libs.list" ]]; then
+    mount_bundle "${bundle32}" "${runtime32}"
+else
+    echo "no 32-bit host graphics bundle; skipping ${runtime32}" >&2
+    if [[ ! -L "${runtime32}" ]] && mountpoint -q "${runtime32}"; then
+        umount -l "${runtime32}"
+    fi
+fi

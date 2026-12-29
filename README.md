@@ -1,2 +1,146 @@
-# gregOS-dakota
-gregOS but based on bluefin-dakota-gaming.
+# gregOS Dakota
+
+gregOS desktop image built as a BuildStream fork of [Bluefin Dakota](https://github.com/projectbluefin/dakota),
+using the **Dakota gaming base** (Open Gaming Collective kernel, 32-bit graphics
+libraries, gamescope session) with **niri + Noctalia** on top.
+
+- AMD/Intel image: `ghcr.io/psygreg/gregos-dakota` (tags `latest`, `stable`, `YYYYMMDD`, short SHA)
+- NVIDIA image: `ghcr.io/psygreg/gregos-dakota-nvidia` (same tags)
+- Weekly build: Tuesdays 04:40 UTC on the self-hosted runner (`self-hosted` tag)
+- Switch/install with `bootc` as usual (`sudo bootc switch ghcr.io/psygreg/gregos-dakota:latest`).
+
+## What this fork changes relative to Dakota
+
+- **GNOME shell/GDM/control-center removed** via the `gnome-build-meta.bst`
+  junction override for `core/meta-gnome-core-shell.bst`. Nautilus,
+  gnome-disk-utility, GVFS, glib-networking, the Adwaita icon theme, GNOME OS
+  services, portals and oo7 stay.
+- **Secrets use oo7**: `greetd` and `login` PAM stacks are password-only with
+  `pam_oo7` hooks (mirroring Dakota's `gdm-password`); `oo7-daemon.service` is
+  wired into the niri user manager. `system-auth` keeps fingerprint support for
+  sudo/polkit.
+- **niri + Noctalia** replace GNOME Shell:
+  - niri (upstream maintainer COPR; refuses the unpatched 26.04 package)
+  - Noctalia shell and Noctalia Greeter (Terra)
+  - greetd, xwayland-satellite, blackbox-terminal, NiriMod, niri-resume
+  - gregOS defaults from the old image: `/etc/niri`, `/usr/share/gregos/niri`,
+    `/usr/share/gregos/noctalia`, `/etc/skel` seed configs
+- **LinuxToys, Nix, Snap** are installed in the image, including:
+  - LinuxToys (latest release), its helper scripts and Flatpak/skel defaults
+  - Nix (`nix`, `nix-daemon`, `nix-legacy`), persistent `/nix` bind mount,
+    `nix-daemon.service` enabled and `nix-daemon.socket` masked, Nix graphics
+    bundles generated at first boot from the running Mesa/NVIDIA stack
+  - snapd, squashfuse, busybox, `/snap -> var/lib/snapd/snap`, snap mount
+    propagation units and tmpfiles
+- **Performance/defaults preserved**:
+  - laptop lid/power policy, UPower, logind, clamshell service, niri display
+    setup, zswap defaults (25%, zstd, shrinker; no removed `zpool` karg)
+  - EAC2 kernel arguments from `10-gregos-eac2.toml` + `30-gregos-gaming.toml`;
+    `lockdown=integrity` comes from the pinned signed boot layer
+  - GTK4 `GSK_RENDERER=gl` (LinuxToys `gtk-bmg-fix`), Flatpak global overrides
+- **Flatpak preinstall list** (gaming base, 37 → 31 entries):
+  - removed: `org.mozilla.firefox`, `io.missioncenter.MissionCenter`, and the
+    six gaming-only entries (`com.vysp3r.ProtonPlus`,
+    `com.github.Matoking.protontricks`, `com.heroicgameslauncher.hgl`,
+    `com.usebottles.bottles`, `io.github.benjamimgois.goverlay`,
+    `net.lutris.Lutris`)
+  - added: `net.imput.helium` (Helium Browser, FlatPark, also default handler
+    via `/etc/xdg/mimeapps.list`) and `net.nokyan.Resources` (replacing Mission
+    Center)
+- **Post-install migration**: the old `LinuxToys gregos.bash` steps are now
+  image-owned where possible: Flatpak trimming, flatpak/GTK overrides,
+  JetBrainsMono Nerd Font, sloth-bash/alias-list/starship defaults,
+  NiriMod, niri-resume, latencydevil, swap/zswap setup and PAM/greeter init no
+  longer require opening LinuxToys. Hermes Agent is a 1 GB downloaded AppImage
+  and is intentionally not baked into the image; install it with LinuxToys or
+  its upstream AppImage when needed.
+
+## Secure Boot / EAC2: pinned upstream signed boot layer
+
+The fork does **not** have Bluefin's private signing key
+(`files/boot-keys/private/secure-boot.key` is only in Project Bluefin's
+`DAKOTA_SECURE_BOOT_KEY` CI secret). Instead, `oci/layers/boot-stack.bst` and
+`oci/layers/bluefin-nvidia-boot-stack.bst` are replaced by
+`gregos/pinned-boot*.bst`, which install byte-for-byte:
+
+- kernel `vmlinuz`, all in-tree modules and initramfs
+- signed NVIDIA modules (NVIDIA variant)
+- signed `systemd-boot` and `fwupd` EFI binaries
+- `dakota-secure-boot` helper, update unit and public certificate
+- `20-lockdown.toml` (`lockdown=integrity`)
+
+The files are extracted at build time from the matching published upstream
+images pinned in [`pin/upstream-boot.env`](pin/upstream-boot.env). They are not
+committed. `include/boot-layer.yml` still runs `depmod` and verifies the kernel
+and every module signature against the pinned Dakota certificate.
+
+**EAC2 status:** upstream's own `dakota-secure-boot check` currently reports
+Dakota's key as `WAIT` because Epic has not added `Dakota Secure Boot Signing
+Key` to the EAC Linux v2 well-known-key list yet. Pinning the upstream signed
+boot layer keeps this image compatible once Epic adds that key, but EAC2
+protected games will continue to reject it until then.
+
+The NVIDIA userspace driver (`bluefin-nvidia/nvidia-drivers.bst`) builds only
+the userspace installer payload; its kernel modules come from the pinned signed
+NVIDIA boot layer, so the versions must stay in sync when bumping the fork base.
+
+## Building
+
+Prerequisites on the host/runner: podman, sudo (passwordless for export,
+chunkify and lint), `just`, python3, jq, curl, gcc, ~150+ GB free disk for
+chunkify, and network access.
+
+```bash
+# 1. Extract the pinned upstream signed boot layer (uses podman, cleans up the
+#    pulled ~10 GB images after extracting only the boot files)
+just fetch-boot
+
+# 2. Build the userspace payload (Fedora 45 container) into
+#    files/gregos-payload/root
+just payload
+
+# 3. Build both images with BuildStream (only gregOS elements rebuild;
+#    unchanged upstream elements are fetched from the public read-only caches)
+just build
+
+# 4. Export, chunkify and lint (see .github/workflows/build.yml for the exact
+#    sequence used by the weekly self-hosted job)
+just export default
+just export nvidia
+sudo rm -rf ~/.cache/buildstream
+just chunkify localhost/gregos-dakota:latest
+just chunkify localhost/gregos-dakota-nvidia:latest
+BUILD_IMAGE_NAME=gregos-dakota just lint
+BUILD_IMAGE_NAME=gregos-dakota-nvidia just lint
+
+# 5. Offline validation gate
+just validate
+```
+
+Low-resource builds use [`ci/buildstream.conf`](ci/buildstream.conf) with one
+scheduler builder and `max-jobs: 1`; a 4 GB RAM server works with swap, but
+expect slow builds. The workflow cleans the BuildStream cache, exported
+checkouts, extracted boot files, payload root, ownership sidecars, local images
+and dangling podman layers after every run.
+
+## Repository layout
+
+- `elements/gregos/` — static gregOS BuildStream elements:
+  - `overlay.bst` (system files, dotfiles, PAM templates, kargs, units)
+  - `userspace-payload.bst` (generated payload element)
+  - `pinned-boot.bst` / `pinned-boot-nvidia.bst` (pinned signed boot file)
+- `files/gregos-overlay/` — committed files installed by `overlay.bst`
+  (`setup-image.sh` adapts the composed Dakota layer before `prepare-image`)
+- `files/gregos-payload/` — placeholders; `root/` is generated and ignored
+- `files/upstream-boot/` — placeholders; `{default,nvidia}/root/` are generated
+- `scripts/fetch-upstream-boot.sh` — pins/extracts the signed boot layer
+- `scripts/build-userspace-payload.sh` + `scripts/payload-inner.sh` — payload
+  builder (niri/Noctalia/greetd/snapd/Nix/LinuxToys/helpers + private closure)
+- `pin/upstream-boot.env` — upstream gaming image digests matching this fork
+  base commit (upstream `testing` images, signed)
+- `ci/buildstream.conf` — low-resource BuildStream config
+- `.github/workflows/build.yml` — weekly self-hosted build/export/chunkify/lint/push
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the dependency and boot-layer
+flow, and the upstream Dakota docs in `docs/` for the BuildStream conventions
+this fork inherits.

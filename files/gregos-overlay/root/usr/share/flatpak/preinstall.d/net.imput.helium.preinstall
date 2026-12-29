@@ -1,0 +1,3 @@
+[Flatpak Preinstall net.imput.helium]
+Branch=stable
+IsRuntime=false

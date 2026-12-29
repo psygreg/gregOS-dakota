@@ -1,0 +1,255 @@
+#!/bin/bash
+# Runs inside the Fedora 45 payload builder container. Produces a root tree in
+# /out containing the gregOS userspace additions (binaries, data and a private
+# library tree at /usr/lib/gregos/fedora/lib). Kept intentionally independent
+# of Dakota's base libs/ABI by copying the Fedora 45 closure (same glibc 2.44).
+set -euo pipefail
+
+OUT=/out
+LTCACHE=/var/tmp/lt-cache
+mkdir -p "$OUT" "$LTCACHE"
+rm -rf "$OUT"/* "$OUT"/.[!.]* 2>/dev/null || true
+
+export LC_ALL=C
+
+gh_curl() {
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
+    else
+        curl -fsSL "$@"
+    fi
+}
+gh_latest() {
+    gh_curl "https://api.github.com/repos/$1/releases/latest"
+}
+
+echo "== installing Fedora 45 packages =="
+dnf5 install -y --refresh --setopt=install_weak_deps=False \
+    greetd noctalia xwayland-satellite snapd squashfuse busybox \
+    nix nix-daemon nix-legacy patchelf binutils jq curl tar zstd xz \
+    cpio rpm2cpio \
+    adw-gtk3-theme adwaita-cursor-theme adwaita-icon-theme \
+    blackbox-terminal
+
+# niri: upstream maintainer COPR (Fedora 26.04 lacks the Smithay damage fix).
+dnf5 install -y \
+    --repofrompath="gregos-niri-git,https://download.copr.fedorainfracloud.org/results/yalter/niri-git/fedora-45-x86_64/" \
+    --setopt='gregos-niri-git.gpgkey=https://download.copr.fedorainfracloud.org/results/yalter/niri-git/pubkey.gpg' \
+    --setopt='gregos-niri-git.repo_gpgcheck=0' \
+    --setopt='gregos-niri-git.skip_if_unavailable=false' \
+    --setopt='gregos-niri-git.priority=1' \
+    niri
+if [[ "$(rpm -q --qf '%{VERSION}' niri)" == "26.04" ]]; then
+    echo "FATAL: niri 26.04 lacks the Smithay SHM damage clamp fix" >&2
+    exit 1
+fi
+
+# noctalia-greeter is in Terra; use a transient repo (do not modify image repos).
+dnf5 install -y --refresh \
+    --repofrompath="terra,https://repos.fyralabs.com/terra45" \
+    --setopt='terra.gpgcheck=0' \
+    --setopt='terra.repo_gpgcheck=0' \
+    --setopt='terra.skip_if_unavailable=false' \
+    --enable-repo=terra \
+    noctalia-greeter
+
+PKGS=(
+    greetd noctalia noctalia-greeter xwayland-satellite niri
+    snapd squashfuse busybox nix nix-core nix-daemon nix-legacy nix-system
+    adw-gtk3-theme adwaita-cursor-theme adwaita-icon-theme
+    blackbox-terminal
+)
+# Include packages owning the binaries we rely on (niri libs, nix libs, etc.).
+for p in /usr/bin/niri /usr/bin/niri-session /usr/bin/noctalia \
+         /usr/bin/noctalia-greeter /usr/bin/noctalia-greeter-compositor \
+         /usr/bin/noctalia-greeter-session /usr/bin/xwayland-satellite \
+         /usr/bin/greetd /usr/bin/snap /usr/libexec/snapd/snapd \
+         /usr/libexec/snapd/snap-confine /usr/bin/nix /usr/bin/nix-daemon \
+         /usr/bin/nix-store /usr/bin/blackbox-terminal; do
+    if [[ -e "$p" ]]; then
+        pkg="$(rpm -qf --qf '%{NAME}\n' "$p" 2>/dev/null | head -n1 || true)"
+        [[ -n "$pkg" ]] && PKGS+=("$pkg")
+    fi
+done
+# Unique list
+mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | sort -u)
+
+copy_one() {
+    local src="$1" dest="$2"
+    [[ -e "$src" || -L "$src" ]] || return 0
+    install -d "$(dirname "$dest")"
+    cp -a --remove-destination "$src" "$dest"
+}
+
+echo "== copying package files =="
+for pkg in "${PKGS[@]}"; do
+    rpm -ql "$pkg" 2>/dev/null | while IFS= read -r path; do
+        [[ -e "$path" || -L "$path" ]] || continue
+        case "$path" in
+            /etc/*|/var/*|/nix/*|/usr/lib/.build-id/*|/usr/share/doc/*|/usr/share/licenses/*|/usr/share/man/*|/usr/share/locale/*|/usr/share/info/*)
+                continue ;;
+        esac
+        dest="$OUT$path"
+        case "$path" in
+            /usr/sbin/*) dest="$OUT/usr/bin/${path#/usr/sbin/}" ;;
+            /sbin/*)     dest="$OUT/usr/bin/${path#/sbin/}" ;;
+            /bin/*)      dest="$OUT/usr/bin/${path#/bin/}" ;;
+        esac
+        if [[ -d "$path" && ! -L "$path" ]]; then
+            install -d "$dest"
+            continue
+        fi
+        copy_one "$path" "$dest"
+    done
+done
+
+# Runtime tools for the Nix graphics generator (not part of the image PATH
+# contract, so keep them private with their library closure).
+install -d "$OUT/usr/lib/gregos/tools"
+for tool in patchelf readelf; do
+    if [[ -x "/usr/bin/$tool" ]]; then
+        install -Dm755 "/usr/bin/$tool" "$OUT/usr/lib/gregos/tools/$tool"
+    fi
+done
+
+# Nix configuration files (kept separate from Fedora's package-owned /etc paths
+# that must not overwrite Dakota's).
+install -d "$OUT/etc/profile.d"
+if [[ -f /etc/nix/nix.conf ]]; then
+    install -Dm644 /etc/nix/nix.conf "$OUT/etc/nix/nix.conf"
+fi
+for f in /etc/nix/registry.json; do
+    [[ -f "$f" ]] && install -Dm644 "$f" "$OUT$f"
+done
+[[ -f /etc/profile.d/nix-daemon.sh ]] \
+    && install -Dm644 /etc/profile.d/nix-daemon.sh "$OUT/etc/profile.d/nix-daemon.sh"
+
+# LinuxToys RPM from latest GitHub release
+echo "== fetching LinuxToys / helpers =="
+lt_url="$(gh_latest psygreg/linuxtoys | jq -r '.assets[] | select(.name | test("linuxtoys-.*\\.x86_64\\.rpm$")) | .browser_download_url' | head -n1)"
+[[ -n "$lt_url" ]] || { echo "FATAL: LinuxToys RPM URL missing" >&2; exit 1; }
+curl -fsSL "$lt_url" -o "$LTCACHE/linuxtoys.rpm"
+rm -rf "$LTCACHE/lt-root" && mkdir -p "$LTCACHE/lt-root"
+(cd "$LTCACHE/lt-root" && rpm2cpio "$LTCACHE/linuxtoys.rpm" | cpio -idmu --quiet)
+cp -a "$LTCACHE/lt-root/usr/." "$OUT/usr/"
+
+# niri-resume
+nr_url="$(gh_latest psygreg/niri-resume | jq -r '.assets[] | select(.name == "niri-resume") | .browser_download_url' | head -n1)"
+[[ -n "$nr_url" ]] || { echo "FATAL: niri-resume asset missing" >&2; exit 1; }
+curl -fsSL "$nr_url" -o "$OUT/usr/bin/niri-resume"
+chmod 0755 "$OUT/usr/bin/niri-resume"
+
+# latencydevil
+ld_url="$(gh_latest psygreg/latencydevil | jq -r '.assets[] | select(.name == "latencydevil") | .browser_download_url' | head -n1)"
+[[ -n "$ld_url" ]] || { echo "FATAL: latencydevil asset missing" >&2; exit 1; }
+curl -fsSL "$ld_url" -o "$OUT/usr/bin/latencydevil"
+chmod 0755 "$OUT/usr/bin/latencydevil"
+
+# starship (musl static)
+st_url="$(gh_latest starship/starship | jq -r '.assets[] | select(.name == "starship-x86_64-unknown-linux-musl.tar.gz") | .browser_download_url' | head -n1)"
+[[ -n "$st_url" ]] || { echo "FATAL: starship asset missing" >&2; exit 1; }
+mkdir -p "$LTCACHE/starship"
+curl -fsSL "$st_url" | tar -xz -C "$LTCACHE/starship"
+install -Dm755 "$LTCACHE/starship/starship" "$OUT/usr/bin/starship"
+
+# JetBrainsMono Nerd Font
+font_url="$(gh_latest ryanoasis/nerd-fonts | jq -r '.assets[] | select(.name == "JetBrainsMono.tar.xz") | .browser_download_url' | head -n1)"
+[[ -n "$font_url" ]] || { echo "FATAL: JetBrainsMono Nerd Font asset missing" >&2; exit 1; }
+rm -rf "$LTCACHE/font" && mkdir -p "$LTCACHE/font"
+curl -fsSL "$font_url" | tar -xJ -C "$LTCACHE/font"
+install -d "$OUT/usr/share/fonts/JetBrainsMonoNerdFont"
+find "$LTCACHE/font" -maxdepth 1 -type f -name '*.ttf' -exec cp -a {} "$OUT/usr/share/fonts/JetBrainsMonoNerdFont/" \;
+
+# sloth-bash defaults
+install -d "$OUT/usr/share/gregos/skel"
+for f in sloth-bash alias-list; do
+    curl -fsSL "https://raw.githubusercontent.com/psygreg/sloth-bash/main/$f" \
+        -o "$OUT/usr/share/gregos/skel/$f"
+done
+curl -fsSL "https://raw.githubusercontent.com/psygreg/sloth-bash/main/starship.toml" \
+    -o "$OUT/usr/share/gregos/skel/starship.toml"
+
+# NiriMod (pure Python GTK4/libadwaita; replaces the Nix-installed copy)
+echo "== fetching NiriMod =="
+rm -rf "$LTCACHE/nirimod" && mkdir -p "$LTCACHE/nirimod"
+curl -fsSL "https://github.com/srinivasr/nirimod/archive/refs/heads/main.tar.gz" \
+    | tar -xz -C "$LTCACHE/nirimod"
+NM_SRC="$(find "$LTCACHE/nirimod" -maxdepth 1 -mindepth 1 -type d | head -n1)"
+install -d "$OUT/usr/lib/gregos/nirimod-src"
+cp -a "$NM_SRC/nirimod" "$OUT/usr/lib/gregos/nirimod-src/"
+cat > "$OUT/usr/bin/nirimod" <<'EOF'
+#!/bin/sh
+PYTHONPATH=/usr/lib/gregos/nirimod-src exec python3 -m nirimod "$@"
+EOF
+chmod 0755 "$OUT/usr/bin/nirimod"
+
+echo "== bundling ELF dependencies =="
+LIBDIR="$OUT/usr/lib/gregos/fedora/lib"
+install -d "$LIBDIR"
+
+# Move any package-installed /usr/lib64 libraries into the private lib dir;
+# Dakota's /usr/lib64 only carries the loader symlink.
+if [[ -d "$OUT/usr/lib64" ]]; then
+    find "$OUT/usr/lib64" -maxdepth 1 -mindepth 1 -exec cp -a {} "$LIBDIR/" \;
+    rm -rf "$OUT/usr/lib64"
+fi
+
+core_re='^(linux-vdso|ld-linux|libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\.so|libutil\.so|libresolv\.so|libanl\.so|libnsl\.so|libmvec\.so|libnss_)'
+# Use Dakota's own system/graphics/integration stack where ABI-compatible:
+# glibc, graphics loaders/drivers (variant-specific Mesa/NVIDIA), PAM (module
+# path), systemd/udev and Wayland/PipeWire protocol libraries.
+system_re='^(libEGL|libGL|libGLX|libGLESv1_CM|libGLESv2|libOpenGL|libGLdispatch|libgbm|libdrm|libvulkan|libwayland-client|libwayland-server|libwayland-egl|libwayland-cursor|libpam\.so|libsystemd\.so|libudev\.so)(\.so|$)'
+system_re="$system_re"'|^lib(EGL_mesa|GLX_mesa|EGL_nvidia|GLX_nvidia)'
+
+declare -A seen=()
+add_lib() {
+    local src="$1" base
+    [[ -e "$src" || -L "$src" ]] || return 0
+    base="$(basename "$src")"
+    [[ "$base" =~ $core_re ]] && return 0
+    [[ "$base" =~ $system_re ]] && return 0
+    [[ -n "${seen[$base]:-}" ]] && return 0
+    seen[$base]=1
+    cp -L --remove-destination "$src" "$LIBDIR/$base"
+    chmod 0644 "$LIBDIR/$base" 2>/dev/null || true
+    while IFS= read -r dep; do
+        [[ -n "$dep" ]] || continue
+        add_lib "$dep"
+    done < <(ldd "$src" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//) {print $i; break}}')
+}
+
+# First collect the closure of every ELF in the payload.
+mapfile -t ELFS < <(find "$OUT/usr" -type f -exec sh -c '
+    for f do
+        [ "$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d " \n")" = "7f454c46" ] && printf "%s\n" "$f"
+    done' sh {} +)
+for f in "${ELFS[@]}"; do
+    [[ -L "$f" ]] && continue
+    while IFS= read -r dep; do
+        [[ -n "$dep" ]] || continue
+        add_lib "$dep"
+    done < <(ldd "$f" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//) {print $i; break}}')
+done
+
+# Patch every dynamic ELF in the payload and private lib dir to find the
+# private closure first. Static binaries (busybox, snap) are left untouched.
+patch_elf() {
+    local f="$1"
+    if ldd "$f" 2>&1 | grep -q 'not a dynamic executable\|statically linked'; then
+        return 0
+    fi
+    patchelf --set-rpath '/usr/lib/gregos/fedora/lib' "$f" >/dev/null 2>&1 || true
+}
+for f in "${ELFS[@]}"; do patch_elf "$f"; done
+while IFS= read -r -d '' f; do patch_elf "$f"; done < <(find "$LIBDIR" -type f -print0)
+
+# Sanity: required entrypoints must exist.
+for req in /usr/bin/niri /usr/bin/noctalia /usr/bin/noctalia-greeter \
+           /usr/bin/greetd /usr/bin/snap /usr/bin/nix /usr/bin/nix-daemon \
+           /usr/bin/linuxtoys /usr/bin/niri-resume /usr/bin/latencydevil \
+           /usr/bin/starship /usr/bin/nirimod; do
+    [[ -x "$OUT$req" ]] || { echo "FATAL: missing payload file $req" >&2; exit 1; }
+done
+[[ -s "$LIBDIR/libs.placeholder" ]] 2>/dev/null || true
+printf 'payload built: %s ELF roots, %s private libraries\n' \
+    "${#ELFS[@]}" "$(find "$LIBDIR" -maxdepth 1 -type f | wc -l)"

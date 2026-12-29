@@ -1,0 +1,217 @@
+name: Build gregOS Dakota
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "40 4 * * 2"  # 4:40am UTC every Tuesday, same slot as gregOS
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/README.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: gregos-dakota
+  IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+  BUILD_GAMING: "true"
+  # Verification only: the boot layer is copied from the pinned upstream signed
+  # image and checked against the public Dakota certificate. No private key is
+  # written or required by the fork.
+  BUILD_SECURE_BOOT_SIGNING: "true"
+
+concurrency:
+  group: gregos-dakota-build-global
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  build:
+    name: Build gregOS Dakota (AMD/Intel + NVIDIA)
+    runs-on: [self-hosted]
+    timeout-minutes: 1440
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.SIGNING_SECRET != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Capture build metadata
+        id: meta
+        run: |
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Check runner prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for cmd in podman sudo just python3 jq curl gcc; do
+            command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+          done
+          if (( ${#missing[@]} )); then
+            echo "Missing runner prerequisites: ${missing[*]}" >&2
+            exit 1
+          fi
+          [[ "$(uname -m)" == "x86_64" ]] || { echo "gregOS Dakota images require x86_64" >&2; exit 1; }
+          sudo -n true || { echo "The self-hosted runner needs passwordless sudo for Justfile export/chunkify/lint" >&2; exit 1; }
+          podman info >/dev/null
+          echo "Runner ready: $(just --version | head -1), $(podman --version)"
+
+      # Populate the pinned signed boot-layer source (kernel, signed modules,
+      # initramfs, signed systemd-boot/fwupd, Dakota certificate, lockdown
+      # karg) from the upstream image digests in pin/upstream-boot.env.
+      - name: Fetch pinned upstream signed boot layer
+        run: bash scripts/fetch-upstream-boot.sh
+
+      - name: Build userspace payload
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/build-userspace-payload.sh
+
+      - name: Build both images with BuildStream
+        env:
+          BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
+          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
+          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
+          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
+        run: |
+          set -o pipefail
+          just bst build oci/bluefin.bst oci/bluefin-nvidia.bst
+
+      # Exports share .build-out and the ownership sidecar, so run them one at
+      # a time. Both images are loaded into rootful podman for chunkify/lint.
+      - name: Export default (AMD/Intel) image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota
+          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
+          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
+          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
+        run: just export default
+
+      - name: Export NVIDIA image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota
+          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
+          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
+          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
+        run: just export nvidia
+
+      # Both images are exported; the BuildStream cache (tens of GB) is no
+      # longer needed and would crowd the disk during chunkify.
+      - name: Free BuildStream cache
+        run: |
+          sudo rm -rf "${HOME}/.cache/buildstream"
+          rm -rf .bst
+
+      # Sequential to keep peak memory low on the 4 GB self-hosted server.
+      - name: Chunkify default (AMD/Intel) image
+        run: |
+          just chunkify "localhost/${IMAGE_NAME}:latest"
+          sudo podman image prune -f >/dev/null || true
+
+      - name: Chunkify NVIDIA image
+        run: |
+          just chunkify "localhost/${IMAGE_NAME}-nvidia:latest"
+          sudo podman image prune -f >/dev/null || true
+
+      - name: Lint default image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota
+        run: just lint
+
+      - name: Lint NVIDIA image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota-nvidia
+        run: just lint
+
+      - name: Login to GHCR
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | sudo podman login ghcr.io --username "$GH_ACTOR" --password-stdin
+
+      - name: Push images to GHCR
+        id: push
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          DATE_TAG: ${{ steps.meta.outputs.date }}
+          SHA_TAG: ${{ steps.meta.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for image in "${IMAGE_NAME}" "${IMAGE_NAME}-nvidia"; do
+            tags=("latest" "stable" "${DATE_TAG}" "${SHA_TAG:0:7}")
+            for tag in "${tags[@]}"; do
+              sudo podman tag "localhost/${image}:latest" "${IMAGE_REGISTRY}/${image}:${tag}"
+              sudo podman push --compression-format=zstd \
+                --digestfile "${RUNNER_TEMP}/digest-${image}.txt" \
+                "${IMAGE_REGISTRY}/${image}:${tag}"
+            done
+            digest="$(cat "${RUNNER_TEMP}/digest-${image}.txt")"
+            if [[ "${image}" == "${IMAGE_NAME}" ]]; then
+              echo "default_digest=${digest}" >> "$GITHUB_OUTPUT"
+            else
+              echo "nvidia_digest=${digest}" >> "$GITHUB_OUTPUT"
+            fi
+            echo "- \`${IMAGE_REGISTRY}/${image}:latest\` \`${digest}\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Install Cosign
+        if: env.HAS_SIGNING_KEY == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: 'v3.1.2'
+
+      - name: Sign pushed images
+        if: env.HAS_SIGNING_KEY == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          DEFAULT_DIGEST: ${{ steps.push.outputs.default_digest }}
+          NVIDIA_DIGEST: ${{ steps.push.outputs.nvidia_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cosign sign -y --new-bundle-format=false --use-signing-config=false \
+            --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DEFAULT_DIGEST}"
+          cosign sign -y --new-bundle-format=false --use-signing-config=false \
+            --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia@${NVIDIA_DIGEST}"
+
+      # Leave nothing behind on the self-hosted runner: extracted upstream boot
+      # files, payload root, BuildStream cache, checkouts, ownership manifests,
+      # local images and dangling layers.
+      - name: Clean up build artifacts
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          rm -rf .build-out .build-ownership .build-ownership-source .bst logs
+          rm -rf files/fakecap/fakecap-restore
+          rm -rf files/upstream-boot/default/root files/upstream-boot/nvidia/root
+          mkdir -p files/upstream-boot/default/root files/upstream-boot/nvidia/root
+          touch files/upstream-boot/default/root/.keep files/upstream-boot/nvidia/root/.keep
+          find files/gregos-payload/root -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+          rm -f files/boot-keys/private/secure-boot.key
+          sudo rm -rf "${HOME}/.cache/buildstream"
+          sudo podman rmi -f \
+            "localhost/${IMAGE_NAME}:latest" \
+            "localhost/${IMAGE_NAME}-nvidia:latest" \
+            "${IMAGE_NAME}:latest" "${IMAGE_NAME}-nvidia:latest" \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}:latest" \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia:latest" \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}:stable" \
+            "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia:stable" \
+            2>/dev/null || true
+          sudo podman image prune -f >/dev/null 2>&1 || true
+          for id in $(sudo podman images -q --filter 'reference=ghcr.io/projectbluefin/dakota*' 2>/dev/null); do
+            sudo podman rmi -f "$id" >/dev/null 2>&1 || true
+          done
+          echo "Cleanup complete"

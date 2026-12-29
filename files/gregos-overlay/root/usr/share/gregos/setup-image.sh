@@ -1,0 +1,177 @@
+#!/bin/bash
+# gregOS image setup: runs against the composed Dakota layer before
+# prepare-image.sh processes sysusers/locale/dconf. It adapts the upstream
+# signed base to the gregOS desktop and runtime contract.
+set -euo pipefail
+
+ROOT="${1:-/layer}"
+VARIANT="${2:-default}"
+
+die() { echo "gregos-setup: $*" >&2; exit 1; }
+
+[[ -d "$ROOT/etc" ]] || die "missing root at $ROOT"
+
+# --- niri + Noctalia configuration -----------------------------------------
+install -d "$ROOT/etc/niri" "$ROOT/usr/share/gregos/niri" \
+    "$ROOT/usr/share/gregos/noctalia" \
+    "$ROOT/etc/skel/.config/niri" "$ROOT/etc/skel/.config/noctalia"
+cp -a "$ROOT/usr/share/gregos/dotfiles/niri/." "$ROOT/etc/niri/"
+cp -a "$ROOT/usr/share/gregos/dotfiles/niri/." "$ROOT/usr/share/gregos/niri/"
+cp -a "$ROOT/usr/share/gregos/dotfiles/noctalia/." "$ROOT/usr/share/gregos/noctalia/"
+install -d "$ROOT/usr/share/gregos/gnupg"
+install -m 0644 "$ROOT/usr/share/gregos/dotfiles/gnupg/common.conf" \
+    "$ROOT/usr/share/gregos/gnupg/common.conf"
+install -d -m 0700 "$ROOT/etc/skel/.gnupg"
+install -m 0644 "$ROOT/usr/share/gregos/dotfiles/gnupg/common.conf" \
+    "$ROOT/etc/skel/.gnupg/common.conf"
+install -m 0644 "$ROOT/usr/share/niri/defaults/config.kdl" \
+    "$ROOT/etc/skel/.config/niri/config.kdl"
+install -m 0644 "$ROOT/usr/share/gregos/dotfiles/niri/noctalia.kdl" \
+    "$ROOT/etc/skel/.config/niri/noctalia.kdl"
+cp -a "$ROOT/usr/share/gregos/dotfiles/noctalia/." \
+    "$ROOT/etc/skel/.config/noctalia/"
+
+# --- PAM: greetd and login stay password-only; oo7 unlocks secrets ---------
+install -d "$ROOT/etc/pam.d"
+install -m 0644 "$ROOT/usr/share/gregos/pam/greetd" "$ROOT/etc/pam.d/greetd"
+install -m 0644 "$ROOT/usr/share/gregos/pam/login" "$ROOT/etc/pam.d/login"
+
+# --- enable the gregOS units (image-owned symlinks) ------------------------
+link_system() {
+    local unit="$1" target="$2" name
+    name="$(basename "$unit")"
+    [[ -e "$ROOT/usr/lib/systemd/system/$unit" ]] || return 0
+    install -d "$ROOT/etc/systemd/system/${target}.wants"
+    ln -sfn "/usr/lib/systemd/system/${unit}" \
+        "$ROOT/etc/systemd/system/${target}.wants/${name}"
+}
+link_user() {
+    local unit="$1" target="$2" name
+    name="$(basename "$unit")"
+    [[ -e "$ROOT/usr/lib/systemd/user/$unit" ]] || return 0
+    install -d "$ROOT/etc/systemd/user/${target}.wants"
+    ln -sfn "/usr/lib/systemd/user/${unit}" \
+        "$ROOT/etc/systemd/user/${target}.wants/${name}"
+}
+
+# Display manager: greetd replaces GDM.
+rm -f "$ROOT/etc/systemd/system/display-manager.service"
+ln -sfn /usr/lib/systemd/system/greetd.service \
+    "$ROOT/etc/systemd/system/display-manager.service"
+rm -f "$ROOT/etc/systemd/system/graphical.target.wants/gdm.service" \
+    "$ROOT/etc/systemd/system/multi-user.target.wants/gdm.service"
+
+link_system greetd.service multi-user.target
+link_system gregos-niri-config-seed.service graphical.target
+link_system gregos-gnupg-config-seed.service multi-user.target
+link_system gregos-zswap-setup.service sysinit.target
+link_system gregos-kargs-apply.timer timers.target
+link_system snapd.socket sockets.target
+link_system var-lib-snapd-snap.mount local-fs.target
+link_system var-snap.mount local-fs.target
+link_system nix.mount local-fs.target
+link_system gregos-nix-store.service sysinit.target
+link_system gregos-nix-graphics.service multi-user.target
+link_system nix-daemon.service multi-user.target
+link_system podman.socket sockets.target
+
+# The payload ships Fedora's tmpfiles/PAM for noctalia-greeter, which declares
+# /var/lib/noctalia-greeter owned by the Fedora 'greetd' account. gregOS runs
+# the greeter as its own 'greeter' account (system_files tmpfiles + sysusers),
+# so drop the conflicting vendor copies; /etc/pam.d/greetd is gregOS-owned.
+rm -f "$ROOT/usr/lib/tmpfiles.d/noctalia-greeter.conf" \
+    "$ROOT/usr/lib/pam.d/greetd"
+
+link_user gregos-trash-cleanup.timer timers.target
+link_user gregos-clamshell.service default.target
+# oo7 is the Secret Service provider on Dakota; niri does not go through
+# gnome-session.target, so start the daemon with the user manager.
+link_user oo7-daemon.service default.target
+
+# nix-daemon.service owns the socket; the socket unit would run in the wrong
+# domain and fail to bind inside /nix.
+rm -f "$ROOT/etc/systemd/system/sockets.target.wants/nix-daemon.socket"
+ln -sfn /dev/null "$ROOT/etc/systemd/system/nix-daemon.socket"
+
+# --- Nix layout -------------------------------------------------------------
+install -d "$ROOT/nix"
+if [[ -f "$ROOT/etc/nix/nix.conf" ]] \
+    && ! grep -q '^include[[:space:]]\+nix\.custom\.conf$' "$ROOT/etc/nix/nix.conf"; then
+    printf '%s\n' 'include nix.custom.conf' >> "$ROOT/etc/nix/nix.conf"
+fi
+for env_line in \
+    'NIX_SSL_CERT_FILE=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem' \
+    'NIXPKGS_ALLOW_UNFREE=1'; do
+    key="${env_line%%=*}"
+    if ! grep -q "^${key}=" "$ROOT/etc/environment" 2>/dev/null; then
+        printf '%s\n' "$env_line" >> "$ROOT/etc/environment"
+    fi
+done
+if [[ ! -L "$ROOT/etc/zoneinfo" ]]; then
+    rm -rf "$ROOT/etc/zoneinfo"
+    ln -s /usr/share/zoneinfo "$ROOT/etc/zoneinfo"
+fi
+rm -f "$ROOT/usr/lib/environment.d/10-gregos-nix-vulkan.conf"
+
+# --- Snap classic support ----------------------------------------------------
+install -d "$ROOT/var/lib/snapd"
+rm -rf "$ROOT/snap"
+ln -sfn var/lib/snapd/snap "$ROOT/snap"
+# BuildStream does not carry file capabilities through the local payload;
+# upstream snap-confine accepts a setuid-root installation as well.
+if [[ -e "$ROOT/usr/libexec/snapd/snap-confine" ]]; then
+    chmod 4755 "$ROOT/usr/libexec/snapd/snap-confine"
+fi
+
+# --- kargs / zswap -----------------------------------------------------------
+# The pinned upstream boot layer provides lockdown=integrity in
+# 20-lockdown.toml. Drop the base zswap karg so only gregOS' file sets values.
+rm -f "$ROOT/usr/lib/bootc/kargs.d/20-zswap.toml"
+
+# --- Flatpak preinstall list -------------------------------------------------
+# Replace Firefox with Helium (FlatPark) and Mission Center with Resources
+# (both declarations are installed by the overlay). Drop the gaming-only
+# launchers/tools; LinuxToys' postinstall no longer needs to remove them.
+for app in \
+    org.mozilla.firefox io.missioncenter.MissionCenter \
+    com.github.Matoking.protontricks com.heroicgameslauncher.hgl \
+    com.usebottles.bottles com.vysp3r.ProtonPlus \
+    io.github.benjamimgois.goverlay net.lutris.Lutris; do
+    rm -f "$ROOT/usr/share/flatpak/preinstall.d/${app}.preinstall"
+done
+
+# --- sloth-bash + starship files for new users ------------------------------
+if [[ -d "$ROOT/usr/share/gregos/skel" ]]; then
+    install -d "$ROOT/etc/skel/.config"
+    for f in .sloth-bash .alias-list; do
+        [[ -f "$ROOT/usr/share/gregos/skel/${f#.}" ]] \
+            && install -m 0644 "$ROOT/usr/share/gregos/skel/${f#.}" "$ROOT/etc/skel/$f"
+    done
+    if [[ -f "$ROOT/usr/share/gregos/skel/starship.toml" ]]; then
+        install -m 0644 "$ROOT/usr/share/gregos/skel/starship.toml" \
+            "$ROOT/etc/skel/.config/starship.toml"
+    fi
+    if [[ -f "$ROOT/etc/skel/.sloth-bash" ]]; then
+        if [[ -f "$ROOT/etc/skel/.bashrc" ]]; then
+            grep -q 'source ~/.sloth-bash' "$ROOT/etc/skel/.bashrc" \
+                || printf '%s\n' 'source ~/.sloth-bash' >> "$ROOT/etc/skel/.bashrc"
+        else
+            printf '%s\n' 'source ~/.sloth-bash' > "$ROOT/etc/skel/.bashrc"
+        fi
+        if [[ -f "$ROOT/etc/skel/.bashrc" ]] \
+            && ! grep -q 'starship init bash' "$ROOT/etc/skel/.bashrc" \
+            && [[ -x "$ROOT/usr/bin/starship" ]]; then
+            printf '%s\n' 'command -v starship >/dev/null && eval "$(starship init bash)"' \
+                >> "$ROOT/etc/skel/.bashrc"
+        fi
+    fi
+fi
+
+# --- ensure GNOME shell/GDM are absent --------------------------------------
+for leftover in \
+    "$ROOT/usr/bin/gnome-shell" "$ROOT/usr/bin/gdm" \
+    "$ROOT/usr/lib/systemd/system/gdm.service"; do
+    [[ -e "$leftover" ]] && die "GNOME shell/GDM leftover: ${leftover#$ROOT}"
+done
+
+echo "gregos-setup: configured ${VARIANT} image root at ${ROOT}"
