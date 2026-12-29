@@ -633,6 +633,7 @@ chunkify image_ref:
 
     # Install cleanup before allocating anything, including partial mktemp failures.
     LOWER=""; UPPER=""; WORK=""; MERGED=""; MANIFEST_DIR=""; OUTPUT_DIR=""
+    OLD_IMAGE_ID=""
     cleanup() {
         status=$?
         trap - EXIT
@@ -648,11 +649,17 @@ chunkify image_ref:
         if [ "$mounted" = false ]; then
             for directory in "$UPPER" "$WORK" "$MERGED"; do
                 if [ -n "$directory" ]; then
+                    # Overlayfs leaves workdir mode 0555; SMB enforces that mode
+                    # server-side, so chmod before removing.
+                    $SUDO_CMD chmod -R u+rwX -- "$directory" 2>/dev/null || true
                     $SUDO_CMD rm -rf -- "$directory" || { [ "$status" -ne 0 ] || status=1; }
                 fi
             done
             if [ -n "$LOWER" ]; then
                 $SUDO_CMD podman image umount "$IMAGE_ID" >/dev/null || { [ "$status" -ne 0 ] || status=1; }
+            fi
+            if [ -n "$OLD_IMAGE_ID" ]; then
+                $SUDO_CMD podman rmi -f "$OLD_IMAGE_ID" >/dev/null 2>&1 || true
             fi
         fi
         for directory in "$MANIFEST_DIR" "$OUTPUT_DIR"; do
@@ -677,25 +684,37 @@ chunkify image_ref:
 
     # Pick disk-backed scratch with room for both overlay copy-ups and the
     # uncompressed OCI directory (roughly another image-sized allocation).
-    # Do not put the layer output in /tmp: runner tmpfs can be smaller than
-    # one image. Keep the existing largest-free-filesystem selection.
-    _OVERLAY_TMPDIR="/var/tmp"
-    for _candidate in /var/lib/containers /var/tmp; do
+    # Overlay copy-ups stay on a local real filesystem (btrfs podman storage)
+    # because mix-mounted overlayfs/SMB upper layers are unreliable; the large
+    # OCI output can live on the large SMB/CIFS workspace mount.
+    _OVERLAY_TMPDIR="/var/lib/containers"
+    if [ ! -d "$_OVERLAY_TMPDIR" ]; then
+        _OVERLAY_TMPDIR="/var/tmp"
+    fi
+    _OUTPUT_TMPDIR="/var/tmp"
+    for _candidate in /var/tmp /var/lib/containers "$PWD"; do
         if [ -d "$_candidate" ]; then
             _free=$(df --output=avail "$_candidate" 2>/dev/null | tail -1 || echo 0)
-            _best=$(df --output=avail "$_OVERLAY_TMPDIR" 2>/dev/null | tail -1 || echo 0)
-            if (( _free > _best )); then _OVERLAY_TMPDIR="$_candidate"; fi
+            _best=$(df --output=avail "$_OUTPUT_TMPDIR" 2>/dev/null | tail -1 || echo 0)
+            if (( _free > _best )); then _OUTPUT_TMPDIR="$_candidate"; fi
         fi
     done
     echo "==> overlay tmpdir: ${_OVERLAY_TMPDIR} ($(df -h --output=avail "${_OVERLAY_TMPDIR}" | tail -1 | tr -d ' ') free)"
+    echo "==> output tmpdir: ${_OUTPUT_TMPDIR} ($(df -h --output=avail "${_OUTPUT_TMPDIR}" | tail -1 | tr -d ' ') free)"
     # Allocate as root: the candidates can be root-owned (/var/lib/containers),
     # and only root uses these directories (overlay mount, chunkah, podman pull).
-    UPPER=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR"); WORK=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR"); MERGED=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR")
-    OUTPUT_DIR=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR")
+    UPPER=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" gregos-chunkify-XXXXXX); WORK=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" gregos-chunkify-XXXXXX); MERGED=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" gregos-chunkify-XXXXXX)
+    OUTPUT_DIR=$($SUDO_CMD mktemp -d -p "$_OUTPUT_TMPDIR" gregos-chunkify-XXXXXX)
     $SUDO_CMD chmod 755 "$UPPER" "$WORK" "$MERGED"
-    $SUDO_CMD mount -t overlay overlay \
+    if ! $SUDO_CMD mount -t overlay overlay \
         -o "lowerdir=${LOWER},upperdir=${UPPER},workdir=${WORK}" \
-        "$MERGED"
+        "$MERGED" 2>/dev/null; then
+        # SMB/CIFS upperdirs require userxattr for overlayfs metadata.
+        echo "==> retrying overlay mount with userxattr"
+        $SUDO_CMD mount -t overlay overlay \
+            -o "userxattr,lowerdir=${LOWER},upperdir=${UPPER},workdir=${WORK}" \
+            "$MERGED"
+    fi
 
     echo "==> Applying user.component xattrs via fakecap-restore..."
     $SUDO_CMD "$FAKECAP_RESTORE" "$MANIFEST" "$MERGED"
@@ -741,6 +760,9 @@ chunkify image_ref:
     fi
     echo "==> Retagging chunked image to {{image_ref}}..."
     $SUDO_CMD podman tag "$NEW_ID" "{{image_ref}}"
+    if [ "$NEW_ID" != "$IMAGE_ID" ]; then
+        OLD_IMAGE_ID="$IMAGE_ID"
+    fi
 
     # Lint, audits and publication already use the rootful store. Local users
     # can explicitly request a second copy for rootless tools that need it.

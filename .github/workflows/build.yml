@@ -48,6 +48,62 @@ jobs:
           echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Install runner prerequisites
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing_apt=()
+          command -v curl >/dev/null 2>&1 || missing_apt+=(curl ca-certificates)
+          command -v jq >/dev/null 2>&1 || missing_apt+=(jq)
+          command -v python3 >/dev/null 2>&1 || missing_apt+=(python3)
+          command -v gcc >/dev/null 2>&1 || missing_apt+=(gcc libc6-dev)
+          command -v podman >/dev/null 2>&1 || missing_apt+=(podman uidmap slirp4netns fuse-overlayfs)
+          if (( ${#missing_apt[@]} )); then
+            echo "Installing missing runner packages: ${missing_apt[*]}"
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing_apt[@]}"
+          fi
+
+          if ! command -v just >/dev/null 2>&1; then
+            echo "Installing just from GitHub releases"
+            just_tag="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+              https://api.github.com/repos/casey/just/releases/latest | jq -r .tag_name)"
+            just_ver="${just_tag#v}"
+            curl -fsSL \
+              "https://github.com/casey/just/releases/download/${just_tag}/just-${just_ver}-x86_64-unknown-linux-musl.tar.gz" \
+              | sudo tar -xz -C /usr/local/bin just
+            sudo chmod 0755 /usr/local/bin/just
+          fi
+
+          # Rootless podman needs subordinate UID/GID ranges only for non-root
+          # users. The GitHub runner container runs jobs as root, so skip it.
+          user="$(id -un)"
+          if [ "$(id -u)" -ne 0 ] && ! grep -q "^${user}:" /etc/subuid 2>/dev/null; then
+            sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "${user}"
+          fi
+
+          # Make sure rootless podman has a runtime dir even when the runner
+          # service was not started by a systemd user session.
+          runtime_dir="/run/user/$(id -u)"
+          if [ ! -d "${runtime_dir}" ]; then
+            runtime_dir="/tmp/gregos-run-$(id -u)"
+            mkdir -p "${runtime_dir}"
+            chmod 0700 "${runtime_dir}"
+          fi
+          echo "XDG_RUNTIME_DIR=${runtime_dir}" >> "$GITHUB_ENV"
+
+          # BuildStream/bst2 expects /dev/fuse; create it if the minimal runner
+          # image omits the device node.
+          if [ ! -e /dev/fuse ]; then
+            sudo modprobe fuse >/dev/null 2>&1 || true
+            if [ ! -e /dev/fuse ]; then
+              sudo mknod -m 0666 /dev/fuse c 10 229 || true
+            fi
+          fi
+          sudo -n true
+
       - name: Check runner prerequisites
         shell: bash
         run: |
@@ -57,12 +113,13 @@ jobs:
             command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
           done
           if (( ${#missing[@]} )); then
-            echo "Missing runner prerequisites: ${missing[*]}" >&2
+            echo "Missing runner prerequisites after setup: ${missing[*]}" >&2
             exit 1
           fi
           [[ "$(uname -m)" == "x86_64" ]] || { echo "gregOS Dakota images require x86_64" >&2; exit 1; }
           sudo -n true || { echo "The self-hosted runner needs passwordless sudo for Justfile export/chunkify/lint" >&2; exit 1; }
-          podman info >/dev/null
+          podman info >/dev/null || { echo "Rootless podman is not usable by $(id -un)" >&2; podman info >&2 || true; exit 1; }
+          sudo podman info >/dev/null || { echo "Rootful podman (sudo) is not usable" >&2; sudo podman info >&2 || true; exit 1; }
           echo "Runner ready: $(just --version | head -1), $(podman --version)"
 
       # Populate the pinned signed boot-layer source (kernel, signed modules,
@@ -213,5 +270,11 @@ jobs:
           sudo podman image prune -f >/dev/null 2>&1 || true
           for id in $(sudo podman images -q --filter 'reference=ghcr.io/projectbluefin/dakota*' 2>/dev/null); do
             sudo podman rmi -f "$id" >/dev/null 2>&1 || true
+          done
+          for _dir in /var/tmp /var/lib/containers; do
+            sudo find "$_dir" -maxdepth 1 -type d -name 'gregos-chunkify-*' \
+              -exec chmod -R u+rwX {} + 2>/dev/null || true
+            sudo find "$_dir" -maxdepth 1 -type d -name 'gregos-chunkify-*' \
+              -exec rm -rf {} + 2>/dev/null || true
           done
           echo "Cleanup complete"
