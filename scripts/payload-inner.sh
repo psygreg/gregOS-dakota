@@ -1,8 +1,9 @@
 #!/bin/bash
-# Runs inside the Fedora 45 payload builder container. Produces a root tree in
+# Runs inside the latest-stable Fedora payload builder container. Produces a root tree in
 # /out containing the gregOS userspace additions (binaries, data and a private
 # library tree at /usr/lib/gregos/fedora/lib). Kept intentionally independent
-# of Dakota's base libs/ABI by copying the Fedora 45 closure (same glibc 2.44).
+# of Dakota's base libs/ABI by copying the Fedora closure (same glibc ABI as
+# the matching Dakota/FDSDK base).
 set -euo pipefail
 
 OUT=/out
@@ -14,6 +15,17 @@ mkdir -p "$OUT" "$LTCACHE" "$ASSET_CACHE/downloads" "$ASSET_CACHE/src"
 rm -rf "$OUT"/* "$OUT"/.[!.]* 2>/dev/null || true
 
 export LC_ALL=C
+
+# Derive the release from the actual container so the container image, COPR
+# repository and Terra repository move to the next Fedora stable together.
+FEDORA_RELEASE=""
+if [[ -r /etc/os-release ]]; then
+    FEDORA_RELEASE="$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")"
+fi
+if [[ ! "$FEDORA_RELEASE" =~ ^[0-9]+$ ]]; then
+    echo "FATAL: could not determine Fedora release from /etc/os-release" >&2
+    exit 1
+fi
 
 gh_curl() {
     if [[ -n "${GITHUB_TOKEN:-}" ]]; then
@@ -49,7 +61,7 @@ fetch_cached_url() {
     install -D -m 0644 "$file" "$dest"
 }
 
-echo "== installing Fedora 45 packages =="
+echo "== installing Fedora ${FEDORA_RELEASE} packages =="
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
     greetd noctalia xwayland-satellite snapd squashfuse busybox \
     nix nix-daemon nix-legacy patchelf binutils jq curl tar zstd xz \
@@ -60,7 +72,7 @@ dnf5 install -y --refresh --setopt=install_weak_deps=False \
 # alacritty/gnome-keyring/xdg-desktop-portal-gnome); Noctalia provides the
 # shell and Dakota already ships the XDG portal/oo7/secret-service stack.
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
-    --repofrompath="gregos-niri-git,https://download.copr.fedorainfracloud.org/results/yalter/niri-git/fedora-45-x86_64/" \
+    --repofrompath="gregos-niri-git,https://download.copr.fedorainfracloud.org/results/yalter/niri-git/fedora-${FEDORA_RELEASE}-x86_64/" \
     --setopt='gregos-niri-git.gpgkey=https://download.copr.fedorainfracloud.org/results/yalter/niri-git/pubkey.gpg' \
     --setopt='gregos-niri-git.repo_gpgcheck=0' \
     --setopt='gregos-niri-git.skip_if_unavailable=false' \
@@ -73,7 +85,7 @@ fi
 
 # noctalia-greeter is in Terra; use a transient repo (do not modify image repos).
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
-    --repofrompath="terra,https://repos.fyralabs.com/terra45" \
+    --repofrompath="terra,https://repos.fyralabs.com/terra${FEDORA_RELEASE}" \
     --setopt='terra.gpgcheck=0' \
     --setopt='terra.repo_gpgcheck=0' \
     --setopt='terra.skip_if_unavailable=false' \
@@ -247,11 +259,14 @@ core_re='^(linux-vdso|ld-linux|libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\
 # glibc, graphics loaders/drivers (variant-specific Mesa/NVIDIA), PAM (module
 # path), systemd/udev and Wayland/PipeWire protocol libraries.
 system_re='^(libEGL|libGL|libGLX|libGLESv1_CM|libGLESv2|libOpenGL|libGLdispatch|libgbm|libdrm|libvulkan|libwayland-client|libwayland-server|libwayland-egl|libwayland-cursor|libpam\.so|libsystemd\.so|libudev\.so)(\.so|$)'
-# Dakota's GNOME 51 / FDSDK SDK ships the same desktop stack as Fedora 45
-# (GTK 4.24.2, GTK 3.24.52, libadwaita 1.10.0, VTE 0.84.3, gnome-desktop 51.0,
-# gdk-pixbuf 2.44.x, GStreamer, PipeWire, libinput, GeoClue, UPower, Colord,
-# GLib/Cairo/Pango, libsecret, libsoup 3, JSON-GLib, GLycin, oo7/GCR4, Adwaita
-# icons/cursors). Use the base copies instead of bundling duplicate libraries.
+# Dakota's GNOME 51 / FDSDK SDK currently ships the same desktop stack as
+# Fedora 45 (GTK 4.24.2, GTK 3.24.52, libadwaita 1.10.0, VTE 0.84.3,
+# gnome-desktop 51.0, gdk-pixbuf 2.44.x, GStreamer, PipeWire, libinput,
+# GeoClue, UPower, Colord, GLib/Cairo/Pango, libsecret, libsoup 3,
+# JSON-GLib, GLycin, oo7/GCR4, Adwaita icons/cursors). Keep the payload
+# Fedora release aligned with the upstream Dakota/FDSDK base so the bundled
+# applications remain ABI-compatible; use the base copies instead of
+# bundling duplicate libraries.
 system_re="$system_re"'|^lib(glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|girepository-2\.0|cairo|cairo-gobject|pango-1\.0|pangocairo-1\.0|pangoft2-1\.0|harfbuzz|fontconfig|freetype|gdk_pixbuf-2\.0|atk-1\.0|atk-bridge-2\.0|atspi|gtk-4|gtk-3|gdk-3|adwaita-1|vte-2\.91-gtk4|vte-2\.91|gnome-desktop-3|gnome-desktop-4|gnome-bg-4|glycin|glycin-gtk4|json-glib-1\.0|libsecret-1|libsoup-3\.0|libxml2|libnotify|libinput|libevdev|libseat|libwacom|libxkbcommon|geoclue-2|colord|upower-glib|pipewire-0\.3|spa-0\.2|wireplumber-0\.5|polkit-gobject-1|polkit-agent-1|gcr-4)(\.so|$)'
 system_re="$system_re"'|^lib(gst[a-z0-9-]*-1\.0|gstreamer-1\.0)(\.so|$)'
 system_re="$system_re"'|^lib(EGL_mesa|GLX_mesa|EGL_nvidia|GLX_nvidia)'

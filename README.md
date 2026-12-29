@@ -96,7 +96,7 @@ chunkify, and network access.
 #    new ~10 GB image and replaces the cached extraction)
 just fetch-boot
 
-# 2. Build the userspace payload (Fedora 45 container) into
+# 2. Build the userspace payload (latest stable Fedora container) into
 #    files/gregos-payload/root; with PERMACACHE_DIR set, dnf packages and
 #    GitHub release/source downloads are reused and updated incrementally
 just payload

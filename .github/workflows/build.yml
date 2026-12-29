@@ -354,9 +354,30 @@ jobs:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           DEFAULT_DIGEST: ${{ steps.push.outputs.default_digest }}
           NVIDIA_DIGEST: ${{ steps.push.outputs.nvidia_digest }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COSIGN_DOCKER_CONFIG: ${{ runner.temp }}/cosign-docker
         shell: bash
         run: |
           set -euo pipefail
+          # podman login ran inside the builder container and wrote Podman's
+          # auth.json there. Cosign runs on the runner and reads Docker's
+          # config.json via DOCKER_CONFIG, so provide a short-lived config.
+          mkdir -p "$COSIGN_DOCKER_CONFIG"
+          chmod 0700 "$COSIGN_DOCKER_CONFIG"
+          trap 'rm -rf "$COSIGN_DOCKER_CONFIG"' EXIT
+          python3 - "$COSIGN_DOCKER_CONFIG/config.json" "$GH_ACTOR" "$GH_TOKEN" <<'PY'
+          import base64
+          import json
+          import os
+          import sys
+          path, actor, token = sys.argv[1:4]
+          auth = base64.b64encode(f"{actor}:{token}".encode()).decode()
+          with open(path, "w", encoding="utf-8") as handle:
+              json.dump({"auths": {"ghcr.io": {"auth": auth}}}, handle)
+          os.chmod(path, 0o600)
+          PY
+          export DOCKER_CONFIG="$COSIGN_DOCKER_CONFIG"
           cosign sign -y --new-bundle-format=false --use-signing-config=false \
             --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DEFAULT_DIGEST}"
           cosign sign -y --new-bundle-format=false --use-signing-config=false \

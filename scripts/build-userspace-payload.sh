@@ -1,11 +1,14 @@
 #!/bin/bash
-# Build files/gregos-payload/root using a throwaway Fedora 45 container.
+# Build files/gregos-payload/root using a throwaway latest-stable Fedora container.
 # Requires podman; network access; optional GITHUB_TOKEN for API rate limits.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 out="$repo/files/gregos-payload/root"
-image="${PAYLOAD_FEDORA_IMAGE:-registry.fedoraproject.org/fedora:45}"
+image="${PAYLOAD_FEDORA_IMAGE:-registry.fedoraproject.org/fedora:latest}"
+# The persistent builder Podman store keeps old images; refresh the moving
+# latest tag so payload packages follow the current Fedora stable release.
+podman pull "$image"
 
 mkdir -p "$repo/files/gregos-payload"
 rm -rf "$out"

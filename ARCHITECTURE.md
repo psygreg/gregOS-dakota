@@ -53,7 +53,8 @@ well-known list. As of the pinned upstream build, Dakota's key is still
 
 Because the self-hosted target has 4 GB RAM and few cores, and because the
 Dakota base has no RPM/dnf, `scripts/build-userspace-payload.sh` assembles the
-gregOS-specific userspace in a throwaway Fedora 45 container:
+gregOS-specific userspace in a throwaway latest-stable Fedora container
+(`fedora:latest`, refreshed with `podman pull` on every run):
 
 - niri (COPR), Noctalia + Noctalia Greeter (Fedora/Terra), greetd,
   xwayland-satellite, blackbox-terminal

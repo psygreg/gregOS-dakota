@@ -164,7 +164,7 @@ update-sources *FLAGS:
 fetch-boot:
     bash scripts/fetch-upstream-boot.sh
 
-# Rebuild the gregOS userspace payload (Fedora 45 container) into
+# Rebuild the gregOS userspace payload (latest stable Fedora container) into
 # files/gregos-payload/root. Run before a local `just build`.
 [group('dev')]
 payload:
