@@ -53,7 +53,10 @@ Invariants, each enforced by a build failure:
   parent directories other than mtime, and any change to a base path the layer
   does not contain. Keep the list exact: base post-install steps never see the
   boot layer, so nothing that needs sysusers, `ldconfig`, schemas or presets
-  may live there.
+  may live there. The fork overrides the pinned layer's
+  `/usr/libexec/dakota-secure-boot` from `files/secure-boot/` so legacy GRUB
+  `/boot` layouts (separate ext4 boot partition) keep the existing shim + GRUB
+  chain instead of installing an unreadable systemd-boot BLS chain.
 
 ## Chunkah component ownership metadata
 

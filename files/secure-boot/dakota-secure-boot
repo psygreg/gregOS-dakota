@@ -19,6 +19,13 @@
 # name) -> the signed kernel. The same files go to \EFI\BOOT as the
 # removable-media fallback for firmware that loses its boot entries.
 #
+# systemd-boot reads loader entries only from the ESP or an XBOOTLDR
+# partition. Systems that started as Bluefin/Bazzite (GRUB) keep /boot on a
+# separate ext4 partition, where a systemd-boot chain sees no entries and
+# shows only "Reboot Into Firmware Interface". On those layouts the existing
+# shim + GRUB chain stays in charge: enrolling Dakota's MOK key lets GRUB
+# verify Dakota's signed kernel, and no Dakota systemd-boot chain is installed.
+#
 # fwupd also needs the shim: with Secure Boot on it starts its capsule
 # loader through \EFI\<dir>\shimx64.efi, where <dir> is fixed at build time
 # (gnome-build-meta builds fwupd with -Defi_os_dir=org.gnome.os). Normal
@@ -71,6 +78,23 @@ find_esp() {
     trap 'umount "$esp" && rmdir "$esp"' EXIT
 }
 
+# systemd-boot reads /boot/loader/entries only when /boot is on the ESP or
+# on an XBOOTLDR partition (bootctl --print-boot-path reports whichever one
+# the loader reads). Legacy GRUB installs keep /boot on its own ext4
+# partition, so a systemd-boot chain there has no entries to show.
+sdboot_reads_boot() {
+    local path dev boot_dev
+    if path="$(bootctl --print-boot-path 2>/dev/null)" && [ -n "$path" ]; then
+        :
+    else
+        path="$esp"
+    fi
+    [ -d "$path/loader/entries" ] || return 1
+    dev="$(stat -Lc %d "$path" 2>/dev/null || true)"
+    boot_dev="$(stat -Lc %d /boot 2>/dev/null || true)"
+    [ -n "$dev" ] && [ "$dev" = "$boot_dev" ]
+}
+
 # Copy a file onto the ESP only when it differs, via a temporary name so an
 # interrupted write never leaves a truncated bootloader.
 put() {
@@ -108,42 +132,115 @@ esp_dev() {
     readlink -f "$dev"
 }
 
-# Print the number of the firmware boot entry for our shim on this ESP, if
+# Print the number of the firmware boot entry for a loader on this ESP, if
 # any. An entry with the same path on another partition does not count: a
 # previous install leaves one behind, and it boots nothing.
-boot_entry() {
-    local line dev on_esp=
-    dev="$(esp_dev "$1")"
+boot_entry_for_loader() {
+    local esp="$1" wanted="$2" line dev on_esp=
+    dev="$(esp_dev "$esp")"
     # Firmware entries name a GPT partition by its UUID.
     if [ "$(lsblk -dno PTTYPE "$dev")" = gpt ]; then
         on_esp="gpt,$(lsblk -dno PARTUUID "$dev"),"
     fi
     while IFS= read -r line; do
-        if [[ ${line,,} == *"${on_esp,,}"*'\efi\dakota\shimx64.efi'* && $line =~ ^Boot([0-9A-Fa-f]{4}) ]]; then
+        if [[ ${line,,} == *"${on_esp,,}"*"${wanted,,}"* && $line =~ ^Boot([0-9A-Fa-f]{4}) ]]; then
             echo "${BASH_REMATCH[1]}"
             return
         fi
     done < <(efibootmgr -v 2>/dev/null)
 }
 
-add_boot_entry() {
-    local esp="$1" dev disk part num order
-    num="$(boot_entry "$esp")"
-    if [ -z "$num" ]; then
-        dev="$(esp_dev "$esp")"
-        disk="/dev/$(lsblk -no PKNAME "$dev")"
-        part="$(cat "/sys/class/block/$(basename "$dev")/partition")"
-        efibootmgr --quiet --create --disk "$disk" --part "$part" \
-            --label "Dakota" --loader "$loader"
-        num="$(boot_entry "$esp")"
-        [ -n "$num" ] || die "could not create the firmware boot entry"
-        echo "created firmware boot entry Boot$num (Dakota)"
-    fi
+boot_entry() {
+    boot_entry_for_loader "$1" "$loader"
+}
+
+boot_first() {
+    local num="$1" order
     order="$(efibootmgr | sed -n 's/^BootOrder: //p')"
     if [ "${order%%,*}" != "$num" ]; then
         order="$(echo "$order" | tr ',' '\n' | { grep -v -x -i "$num" || true; } | paste -sd, -)"
         efibootmgr --quiet --bootorder "$num${order:+,$order}"
         echo "Boot$num is now first in the boot order"
+    fi
+}
+
+add_boot_entry() {
+    local esp="$1" wanted="${2:-$loader}" label="${3:-Dakota}" dev disk part num
+    num="$(boot_entry_for_loader "$esp" "$wanted")"
+    if [ -z "$num" ]; then
+        dev="$(esp_dev "$esp")"
+        disk="/dev/$(lsblk -no PKNAME "$dev")"
+        part="$(cat "/sys/class/block/$(basename "$dev")/partition")"
+        efibootmgr --quiet --create --disk "$disk" --part "$part" \
+            --label "$label" --loader "$wanted"
+        num="$(boot_entry_for_loader "$esp" "$wanted")"
+        [ -n "$num" ] || die "could not create the firmware boot entry"
+        echo "created firmware boot entry Boot$num ($label)"
+    fi
+    boot_first "$num"
+}
+
+delete_boot_entry() {
+    local num="$1" order cleaned
+    [ -n "$num" ] || return 0
+    efibootmgr --quiet --bootnum "$num" --delete-bootnum
+    order="$(efibootmgr | sed -n 's/^BootOrder: //p')"
+    if [ -n "$order" ]; then
+        cleaned="$(echo "$order" | tr ',' '\n' | { grep -v -x -i "$num" || true; } | paste -sd, -)"
+        if [ -n "$cleaned" ] && [ "$cleaned" != "$order" ]; then
+            efibootmgr --quiet --bootorder "$cleaned"
+        fi
+    fi
+    echo "removed the unusable Dakota firmware boot entry Boot$num"
+}
+
+# Print the shim loader path of the existing non-Dakota GRUB chain on this
+# ESP, if any. Used on systems whose separate /boot systemd-boot cannot read.
+legacy_loader() {
+    local esp="$1" dir name
+    for dir in "$esp"/EFI/*; do
+        [ -d "$dir" ] || continue
+        name="${dir##*/}"
+        [ "$name" = dakota ] && continue
+        if [ -f "$dir/shimx64.efi" ] && [ -f "$dir/grubx64.efi" ]; then
+            printf '%s\n' "\\EFI\\$name\\shimx64.efi"
+            return 0
+        fi
+    done
+    if [ -f "$esp/EFI/BOOT/BOOTX64.EFI" ] && [ -f "$esp/EFI/BOOT/grubx64.efi" ] &&
+        ! cmp -s "$esp/EFI/BOOT/grubx64.efi" "$sdboot"; then
+        printf '%s\n' '\\EFI\\BOOT\\BOOTX64.EFI'
+        return 0
+    fi
+    return 1
+}
+
+# Undo a systemd-boot chain installed by an older build on a legacy layout:
+# remove the unusable EFI directory and its firmware entry, and restore the
+# removable-media fallback to the existing shim + GRUB chain.
+repair_legacy_boot() {
+    local esp="$1" num dir name
+    if [ -d "$esp/EFI/dakota" ]; then
+        rm -rf "$esp/EFI/dakota"
+        echo "removed the unusable systemd-boot chain from $esp/EFI/dakota"
+    fi
+    for dir in "$esp"/EFI/*; do
+        [ -d "$dir" ] || continue
+        name="${dir##*/}"
+        [[ $name == dakota || $name == BOOT ]] && continue
+        if [ -f "$dir/shimx64.efi" ] && [ -f "$dir/grubx64.efi" ]; then
+            put "$dir/shimx64.efi" "$esp/EFI/BOOT/BOOTX64.EFI" || true
+            if [ -f "$dir/mmx64.efi" ]; then
+                put "$dir/mmx64.efi" "$esp/EFI/BOOT/mmx64.efi" || true
+            fi
+            put "$dir/grubx64.efi" "$esp/EFI/BOOT/grubx64.efi" || true
+            sync -f "$esp/EFI" 2>/dev/null || true
+            break
+        fi
+    done
+    num="$(boot_entry "$esp")"
+    if [ -n "$num" ]; then
+        delete_boot_entry "$num"
     fi
 }
 
@@ -300,18 +397,32 @@ cmd_status() {
     # report the shim as missing.
     need_root
     find_esp
+    local num chain_loader
     echo "Secure Boot:     $(mokutil --sb-state 2>/dev/null | head -n1)"
-    if [ -f "$esp/EFI/dakota/shimx64.efi" ]; then
-        echo "Shim on ESP:     $esp/EFI/dakota"
+    if sdboot_reads_boot; then
+        if [ -f "$esp/EFI/dakota/shimx64.efi" ]; then
+            echo "Shim on ESP:     $esp/EFI/dakota"
+        else
+            echo "Shim on ESP:     not installed"
+        fi
+        num="$(boot_entry "$esp")"
+        if [ -n "$num" ]; then
+            echo "Boot entry:      Boot$num"
+        else
+            echo "Boot entry:      missing"
+        fi
     else
-        echo "Shim on ESP:     not installed"
-    fi
-    local num
-    num="$(boot_entry "$esp")"
-    if [ -n "$num" ]; then
-        echo "Boot entry:      Boot$num"
-    else
-        echo "Boot entry:      missing"
+        echo "Boot chain:      existing shim + GRUB (separate /boot partition)"
+        if chain_loader="$(legacy_loader "$esp")"; then
+            num="$(boot_entry_for_loader "$esp" "$chain_loader")"
+            if [ -n "$num" ]; then
+                echo "Boot entry:      Boot$num ($chain_loader)"
+            else
+                echo "Boot entry:      missing for $chain_loader"
+            fi
+        else
+            echo "Boot entry:      no shim + GRUB chain found on the ESP"
+        fi
     fi
     if key_enrolled; then
         echo "Dakota key:      enrolled"
@@ -328,8 +439,18 @@ cmd_status() {
 
 cmd_update() {
     need_root
+    local num
     tpm_resume
     find_esp
+    # Legacy GRUB layout: systemd-boot cannot read /boot/loader/entries, so
+    # remove a chain installed by an older build instead of refreshing it.
+    if ! sdboot_reads_boot; then
+        num="$(boot_entry "$esp")"
+        if [ -d "$esp/EFI/dakota" ] || [ -n "$num" ]; then
+            repair_legacy_boot "$esp"
+        fi
+        exit 0
+    fi
     # Only maintain machines where enroll has set the chain up.
     [ -f "$esp/EFI/dakota/shimx64.efi" ] || exit 0
     install_files "$esp"
@@ -578,6 +699,7 @@ confirm() {
 }
 
 cmd_enroll() {
+    local legacy_boot=0 chain_loader=
     need_root
     [ -d /sys/firmware/efi ] || die "this system did not boot with UEFI"
     [ -t 0 ] || die "interactive terminal required"
@@ -585,13 +707,33 @@ cmd_enroll() {
         [ -f "$f" ] || die "missing $f; this image is not signed for Secure Boot"
     done
     find_esp
+    if ! sdboot_reads_boot; then
+        legacy_boot=1
+        if ! chain_loader="$(legacy_loader "$esp")"; then
+            die "separate /boot partition: systemd-boot cannot read its loader entries, and no existing shim + GRUB chain was found on the ESP"
+        fi
+    fi
 
-    cat <<'EOF'
+    if [ "$legacy_boot" -eq 1 ]; then
+        cat <<EOF
+This sets up Secure Boot for Dakota on this system's existing GRUB boot chain:
+
+  1. Your /boot partition is separate from the EFI system partition, so the
+     signed systemd-boot loader would see no boot entries. The firmware keeps
+     booting through the existing shim + GRUB chain at $chain_loader.
+  2. Queues Dakota's signing key for enrollment. GRUB verifies Dakota's signed
+     kernel with the enrolled MOK key.
+EOF
+    else
+        cat <<'EOF'
 This sets up Secure Boot for Dakota:
 
   1. Installs Fedora's Microsoft-signed shim and Dakota's signed boot loader
      on the EFI system partition and makes them the first boot entry.
   2. Queues Dakota's signing key for enrollment.
+EOF
+    fi
+    cat <<'EOF'
   3. On the next boot, a blue MokManager screen appears and waits for you.
      Press a key, then choose "Enroll MOK", "Continue", "Yes", type the
      password "dakota", and choose "Reboot".
@@ -613,8 +755,13 @@ EOF
     echo
     confirm "Continue?" || exit 1
 
-    install_files "$esp"
-    add_boot_entry "$esp"
+    if [ "$legacy_boot" -eq 1 ]; then
+        repair_legacy_boot "$esp"
+        add_boot_entry "$esp" "$chain_loader" "Dakota"
+    else
+        install_files "$esp"
+        add_boot_entry "$esp"
+    fi
 
     if key_enrolled; then
         echo "Dakota's key is already enrolled."

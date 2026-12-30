@@ -87,7 +87,19 @@ The fork does **not** have Bluefin's private signing key
 The files are extracted at build time from the matching published upstream
 images pinned in [`pin/upstream-boot.env`](pin/upstream-boot.env). They are not
 committed. `include/boot-layer.yml` still runs `depmod` and verifies the kernel
-and every module signature against the pinned Dakota certificate.
+and every module signature against the pinned Dakota certificate. The fork
+overrides only `/usr/libexec/dakota-secure-boot` with the version from
+`files/secure-boot/`.
+
+On systems whose `/boot` is a separate ext4 partition (Bluefin/Bazzite GRUB
+installs switched to Dakota), systemd-boot cannot read
+`/boot/loader/entries`, so the upstream helper installed a `\EFI\dakota`
+chain whose menu showed only "Reboot Into Firmware Interface". The patched
+helper keeps the existing shim + GRUB firmware entry on that layout and only
+enrolls the Dakota MOK key, which lets GRUB verify Dakota's signed kernel.
+`dakota-secure-boot update` also removes a chain left by older builds and
+restores the `\EFI\BOOT` fallback to the existing GRUB chain. Fresh Dakota
+installs (single ESP at `/boot`) keep the signed systemd-boot chain.
 
 **EAC2 status:** upstream's own `dakota-secure-boot check` currently reports
 Dakota's key as `WAIT` because Epic has not added `Dakota Secure Boot Signing

@@ -177,6 +177,7 @@ validate:
     bash -n scripts/fetch-upstream-boot.sh scripts/build-userspace-payload.sh scripts/payload-inner.sh
     bash -n files/gregos-overlay/root/usr/share/gregos/setup-image.sh
     bash -n files/gregos-overlay/root/usr/libexec/gregos/etc-users-merge files/gregos-overlay/root/usr/libexec/gregos/nix-graphics files/gregos-overlay/root/usr/libexec/gregos/nix-graphics-generate
+    bash -n files/secure-boot/dakota-secure-boot
     just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
     echo "gregOS Dakota validation passed"
