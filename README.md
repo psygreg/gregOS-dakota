@@ -42,6 +42,9 @@ libraries, gamescope session) with **niri + Noctalia** on top.
     from the running Mesa/NVIDIA stack
   - snapd, squashfuse, busybox, `/snap -> var/lib/snapd/snap`, snap mount
     propagation units and tmpfiles
+- **Full Noto script coverage**: alongside Noto CJK (Chinese/Japanese/Korean),
+  the non-CJK Noto script font set is shipped so Dzongkha/Tibetan, Burmese,
+  Indic and other scripts render instead of falling back to DejaVu glyph boxes.
 - **Performance/defaults preserved**:
   - laptop lid/power policy, UPower, logind, clamshell service, niri display
     setup, zswap defaults (25%, zstd, shrinker; no removed `zpool` karg)

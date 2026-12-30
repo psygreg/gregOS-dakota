@@ -19,6 +19,11 @@ depends:
 
   - bluefin/fastfetch.bst
   - bluefin/nerd-fonts-symbols.bst
+  # Complete non-CJK Noto script set (Tibetan for Dzongkha, Myanmar for
+  # Burmese, Indic and other scripts). Noto CJK arrives from gnomeos-deps and
+  # covers only Chinese/Japanese/Korean; without this, other scripts fall back
+  # to DejaVu and render missing glyphs.
+  - freedesktop-sdk.bst:components/noto-fonts.bst
   - bluefin/gum.bst
   - bluefin/tealdeer.bst
   - bluefin/ydotool.bst

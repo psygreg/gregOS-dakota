@@ -33,6 +33,9 @@ oci/bluefin-nvidia.bst
 The gaming stack ships gamescope, 32-bit host graphics libraries, controller
 rules and Gaming Mode scaffolding, but intentionally does not ship Steam:
 users install Steam optionally through Home Manager (`pkgs.steam`).
+`freedesktop-sdk.bst:components/noto-fonts.bst` is staged alongside GNOME OS'
+Noto CJK so non-CJK scripts (Tibetan/Dzongkha, Myanmar/Burmese, Indic, …) have
+real glyphs rather than DejaVu boxes.
 
 The boot layer is a separate OCI top layer; `oci/bluefin-base.bst` and
 `oci/bluefin-nvidia-base.bst` explicitly forbid `/usr/lib/modules` in the base,
