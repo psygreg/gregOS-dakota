@@ -66,6 +66,8 @@ config:
 
     - |
       case "${IMAGE_NAME}" in
+        *-server-nvidia) variant="gregOS Dakota NVIDIA server" ;;
+        *-server) variant="gregOS Dakota server" ;;
         *-nvidia-gaming) variant="gregOS Dakota NVIDIA gaming" ;;
         *-nvidia) variant="gregOS Dakota NVIDIA" ;;
         *-gaming) variant="gregOS Dakota gaming" ;;
@@ -108,3 +110,9 @@ config:
 - gaming == true:
     environment:
       IMAGE_FLAVOR: "gaming"
+- server == true:
+    environment:
+      IMAGE_FLAVOR: "server"
+- gaming == true and server == true:
+    environment:
+      IMAGE_FLAVOR: "server"

@@ -12,6 +12,9 @@ depends:
 
 variables:
   os-release-repo: gregos-dakota-nvidia
+  (?):
+  - server == true:
+      os-release-repo: gregos-dakota-server-nvidia
 
 public:
   bst:

@@ -45,6 +45,14 @@ The boot layer is a separate OCI top layer; `oci/bluefin-base.bst` and
 `oci/bluefin-nvidia-base.bst` explicitly forbid `/usr/lib/modules` in the base,
 which our populated payload does not violate.
 
+Server variants are the same graph built with `-o server true`: the `server`
+option adds `gregos/docker.bst` plus `iptables` to `bluefin/deps.bst`,
+`gregos/server-config.bst` for the Tailscale SSH firewall zone (tailscale0
+SSH-only, full access from LAN/loopback), enabled sshd and user linger, selects the `gregos-dakota-server`/`gregos-dakota-server-nvidia`
+image/os-release repo names, and makes `setup-image.sh` keep only the basic
+app/Flatpak set and enable the Docker units. The desktop images are unchanged
+when `server` is false.
+
 ## Why the boot layer is pinned
 
 The upstream key lives only in the `projectbluefin/dakota` repository secret.
@@ -134,10 +142,10 @@ read-only artifact/source servers, so unchanged upstream elements resolve from
 the public Bluefin/GBM/FDSDK caches. Custom elements are in
 `elements/gregos/`. `.github/workflows/build.yml` runs on `[self-hosted]` on
 the Tuesday schedule, uses `ci/buildstream.conf` (one builder, one job per
-element, no build trees), builds both variants in one session, exports them,
-chunkifies and lints sequentially, pushes to GHCR, optionally signs with
-Cosign when `SIGNING_SECRET` exists, and always cleans up transient outputs and
-local build images.
+element, no build trees), builds the desktop and server variants for AMD/Intel
+and NVIDIA in one session, exports them, chunkifies and lints sequentially,
+pushes to GHCR, optionally signs with Cosign when `SIGNING_SECRET` exists, and
+always cleans up transient outputs and local build images.
 
 The runner is an unprivileged container on rootless Docker, so the workflow
 launches a privileged sibling builder through the mounted Docker socket.

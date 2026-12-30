@@ -6,6 +6,8 @@ libraries, gamescope session) with **niri + Noctalia** on top.
 
 - AMD/Intel image: `ghcr.io/psygreg/gregos-dakota` (tags `latest`, `stable`, `YYYYMMDD`, short SHA)
 - NVIDIA image: `ghcr.io/psygreg/gregos-dakota-nvidia` (same tags)
+- Server AMD/Intel image: `ghcr.io/psygreg/gregos-dakota-server` (same tags)
+- Server NVIDIA image: `ghcr.io/psygreg/gregos-dakota-server-nvidia` (same tags)
 - Weekly build: Tuesdays 04:40 UTC on the self-hosted runner (`self-hosted` tag)
 - Weekly upstream refresh: Mondays 04:40 UTC (`.github/workflows/update-sources.yml`)
   advances BuildStream source pins, kernels, core junctions and the pinned
@@ -76,6 +78,21 @@ libraries, gamescope session) with **niri + Noctalia** on top.
   longer require opening LinuxToys. Hermes Agent is a 1 GB downloaded AppImage
   and is intentionally not baked into the image; install it with LinuxToys or
   its upstream AppImage when needed.
+- **Server variants** (`gregos-dakota-server` and
+  `gregos-dakota-server-nvidia`) keep niri + Noctalia, system-config-printer,
+  LinuxToys, NiriMod and Resources but ship only the basic app set (Nautilus,
+  GNOME Text Editor, Disks, ChairLift and Helium/Resources Flatpaks; the other
+  desktop Flatpak preinstalls are dropped by `setup-image.sh`). They add the
+  static Docker Engine (29.10.2) with the compose (v5.8.1) and buildx (v0.39.1)
+  CLI plugins alongside podman/distrobox, with `docker.service` and
+  `docker.socket` enabled at boot. OpenSSH is enabled and reachable only
+  through a dedicated `tailscale` firewalld zone bound to `tailscale0` (the
+  default `lax` zone drops `ssh`); the tailscale zone also accepts all traffic
+  from loopback and private LAN ranges while keeping `tailscale0` itself
+  SSH-only. `gregos-enable-linger` enables systemd
+  linger for local users so user services and rootless containers start and
+  survive logout without an active login. Build with `just build server` /
+  `just build server-nvidia` (`-o server true`).
 
 ## Secure Boot / EAC2: pinned upstream signed boot layer
 
@@ -143,10 +160,16 @@ just build
 #    sequence used by the weekly self-hosted job)
 just export default
 just export nvidia
+just export server
+just export server-nvidia
 just chunkify localhost/gregos-dakota:latest
 just chunkify localhost/gregos-dakota-nvidia:latest
+just chunkify localhost/gregos-dakota-server:latest
+just chunkify localhost/gregos-dakota-server-nvidia:latest
 BUILD_IMAGE_NAME=gregos-dakota just lint
 BUILD_IMAGE_NAME=gregos-dakota-nvidia just lint
+BUILD_IMAGE_NAME=gregos-dakota-server just lint
+BUILD_IMAGE_NAME=gregos-dakota-server-nvidia just lint
 
 # 5. Offline validation gate
 just validate

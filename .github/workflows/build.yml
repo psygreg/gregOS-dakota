@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   build:
-    name: Build gregOS Dakota (AMD/Intel + NVIDIA)
+    name: Build gregOS Dakota (AMD/Intel + NVIDIA + server variants)
     runs-on: [self-hosted]
     timeout-minutes: 1440
     env:
@@ -160,10 +160,12 @@ jobs:
           set -euo pipefail
           CACHE_DIR="/permacache/buildstream"
           prepull_ok=false
+          # Server graphs are a superset of the desktop graphs (the Docker
+          # element addition), so one pre-pull covers all four images.
           for attempt in 1 2 3 4 5; do
             echo "==> Artifact pre-pull attempt ${attempt}"
             log="${RUNNER_TEMP}/prepull-${attempt}.log"
-            docker exec -w "$GITHUB_WORKSPACE" -e BST_FLAGS="${BST_FLAGS}" \
+            docker exec -w "$GITHUB_WORKSPACE" -e BST_FLAGS="${BST_FLAGS}" -e BUILD_SERVER=true \
               "$BUILDER_CONTAINER" bash -lc \
               'just bst artifact pull --deps all oci/bluefin.bst oci/bluefin-nvidia.bst' \
               >"${log}" 2>&1 &
@@ -211,7 +213,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build both images with BuildStream
+      - name: Build both desktop images with BuildStream
         env:
           BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
           OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
@@ -226,8 +228,24 @@ jobs:
             "$BUILDER_CONTAINER" bash -lc \
             'set -o pipefail; just bst build oci/bluefin.bst oci/bluefin-nvidia.bst'
 
+      - name: Build both server images with BuildStream
+        env:
+          BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
+          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
+          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
+          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e BST_FLAGS="${BST_FLAGS}" \
+            -e BUILD_SERVER=true \
+            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+            "$BUILDER_CONTAINER" bash -lc \
+            'set -o pipefail; just bst build oci/bluefin.bst oci/bluefin-nvidia.bst'
+
       # Exports share .build-out and the ownership sidecar, so run them one at
-      # a time. Both images are loaded into rootful podman for chunkify/lint.
+      # a time. All four images are loaded into rootful podman for chunkify/lint.
       - name: Export default (AMD/Intel) image
         env:
           BUILD_IMAGE_NAME: gregos-dakota
@@ -256,6 +274,36 @@ jobs:
             -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
             "$BUILDER_CONTAINER" just export nvidia
 
+      - name: Export server (AMD/Intel) image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota
+          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
+          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
+          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            -e BUILD_SERVER=true \
+            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+            "$BUILDER_CONTAINER" just export server
+
+      - name: Export server NVIDIA image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota
+          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
+          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
+          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            -e BUILD_SERVER=true \
+            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+            "$BUILDER_CONTAINER" just export server-nvidia
+
       - name: Prune superseded cache entries
         if: always()
         run: |
@@ -283,6 +331,18 @@ jobs:
             "$BUILDER_CONTAINER" bash -lc \
             'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-nvidia:latest"; podman image prune -f >/dev/null || true'
 
+      - name: Chunkify server (AMD/Intel) image
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" bash -lc \
+            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-server:latest"; podman image prune -f >/dev/null || true'
+
+      - name: Chunkify server NVIDIA image
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" bash -lc \
+            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-server-nvidia:latest"; podman image prune -f >/dev/null || true'
+
       - name: Lint default image
         env:
           BUILD_IMAGE_NAME: gregos-dakota
@@ -293,6 +353,20 @@ jobs:
       - name: Lint NVIDIA image
         env:
           BUILD_IMAGE_NAME: gregos-dakota-nvidia
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" just lint
+
+      - name: Lint server image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota-server
+        run: |
+          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
+            "$BUILDER_CONTAINER" just lint
+
+      - name: Lint server NVIDIA image
+        env:
+          BUILD_IMAGE_NAME: gregos-dakota-server-nvidia
         run: |
           docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
             "$BUILDER_CONTAINER" just lint
@@ -322,7 +396,8 @@ jobs:
             -e DATE_TAG="${DATE_TAG}" -e SHA_TAG="${SHA_TAG}" \
             "$BUILDER_CONTAINER" bash -lc '
               set -euo pipefail
-              for image in "${IMAGE_NAME}" "${IMAGE_NAME}-nvidia"; do
+              images=("${IMAGE_NAME}" "${IMAGE_NAME}-nvidia" "${IMAGE_NAME}-server" "${IMAGE_NAME}-server-nvidia")
+              for image in "${images[@]}"; do
                 tags=("latest" "stable" "${DATE_TAG}" "${SHA_TAG:0:7}")
                 for tag in "${tags[@]}"; do
                   podman tag "localhost/${image}:latest" "${IMAGE_REGISTRY}/${image}:${tag}"
@@ -332,13 +407,16 @@ jobs:
                 done
               done
             '
-          for image in "${IMAGE_NAME}" "${IMAGE_NAME}-nvidia"; do
+          images=("${IMAGE_NAME}" "${IMAGE_NAME}-nvidia" "${IMAGE_NAME}-server" "${IMAGE_NAME}-server-nvidia")
+          for image in "${images[@]}"; do
             digest="$(docker exec "$BUILDER_CONTAINER" cat "/tmp/digest-${image}.txt")"
-            if [[ "${image}" == "${IMAGE_NAME}" ]]; then
-              echo "default_digest=${digest}" >> "$GITHUB_OUTPUT"
-            else
-              echo "nvidia_digest=${digest}" >> "$GITHUB_OUTPUT"
-            fi
+            case "${image}" in
+              "${IMAGE_NAME}") key=default ;;
+              "${IMAGE_NAME}-nvidia") key=nvidia ;;
+              "${IMAGE_NAME}-server") key=server ;;
+              "${IMAGE_NAME}-server-nvidia") key=server_nvidia ;;
+            esac
+            echo "${key}_digest=${digest}" >> "$GITHUB_OUTPUT"
             echo "- \`${IMAGE_REGISTRY}/${image}:latest\` \`${digest}\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
@@ -354,6 +432,8 @@ jobs:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           DEFAULT_DIGEST: ${{ steps.push.outputs.default_digest }}
           NVIDIA_DIGEST: ${{ steps.push.outputs.nvidia_digest }}
+          SERVER_DIGEST: ${{ steps.push.outputs.server_digest }}
+          SERVER_NVIDIA_DIGEST: ${{ steps.push.outputs.server_nvidia_digest }}
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COSIGN_DOCKER_CONFIG: ${{ runner.temp }}/cosign-docker
@@ -382,6 +462,10 @@ jobs:
             --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DEFAULT_DIGEST}"
           cosign sign -y --new-bundle-format=false --use-signing-config=false \
             --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia@${NVIDIA_DIGEST}"
+          cosign sign -y --new-bundle-format=false --use-signing-config=false \
+            --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}-server@${SERVER_DIGEST}"
+          cosign sign -y --new-bundle-format=false --use-signing-config=false \
+            --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}-server-nvidia@${SERVER_NVIDIA_DIGEST}"
 
       # Leave nothing transient behind on the self-hosted runner. Persistent
       # upstream caches in /permacache/{buildstream,boot,payload} are kept
@@ -398,7 +482,9 @@ jobs:
             docker exec -w "$GITHUB_WORKSPACE" "$builder" bash -lc '
               set +e
               for base in "localhost/${IMAGE_NAME}" "localhost/${IMAGE_NAME}-nvidia" \
-                          "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia"; do
+                          "localhost/${IMAGE_NAME}-server" "localhost/${IMAGE_NAME}-server-nvidia" \
+                          "${IMAGE_REGISTRY}/${IMAGE_NAME}" "${IMAGE_REGISTRY}/${IMAGE_NAME}-nvidia" \
+                          "${IMAGE_REGISTRY}/${IMAGE_NAME}-server" "${IMAGE_REGISTRY}/${IMAGE_NAME}-server-nvidia"; do
                 podman images --format "{{.Repository}}:{{.Tag}}" | \
                   grep -E "^${base}(:|$)" | while read -r ref; do
                     podman rmi -f "$ref" >/dev/null 2>&1 || true

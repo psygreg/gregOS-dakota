@@ -1,0 +1,5 @@
+# Server variants: enable the SSH daemon and user-linger helpers. This file
+# sorts before openssh.preset, whose `disable sshd.service` otherwise wins.
+enable sshd.service
+enable gregos-enable-linger.service
+enable gregos-enable-linger.path

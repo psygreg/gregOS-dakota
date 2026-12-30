@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <short>Tailscale</short>
+  <description>Tailscale tailnet interface (SSH only) plus full access from loopback and private LAN ranges.</description>
+  <interface name="tailscale0"/>
+  <service name="ssh"/>
+
+  <!-- Bind loopback and LAN sources to this zone, then accept all of their
+       traffic. Traffic arriving on tailscale0 itself remains limited to SSH. -->
+  <source address="127.0.0.0/8"/>
+  <source address="::1/128"/>
+  <source address="10.0.0.0/8"/>
+  <source address="172.16.0.0/12"/>
+  <source address="192.168.0.0/16"/>
+  <source address="169.254.0.0/16"/>
+  <source address="fc00::/7"/>
+  <source address="fe80::/10"/>
+
+  <rule family="ipv4">
+    <source address="127.0.0.0/8"/>
+    <accept/>
+  </rule>
+  <rule family="ipv6">
+    <source address="::1/128"/>
+    <accept/>
+  </rule>
+  <rule family="ipv4">
+    <source address="10.0.0.0/8"/>
+    <accept/>
+  </rule>
+  <rule family="ipv4">
+    <source address="172.16.0.0/12"/>
+    <accept/>
+  </rule>
+  <rule family="ipv4">
+    <source address="192.168.0.0/16"/>
+    <accept/>
+  </rule>
+  <rule family="ipv4">
+    <source address="169.254.0.0/16"/>
+    <accept/>
+  </rule>
+  <rule family="ipv6">
+    <source address="fc00::/7"/>
+    <accept/>
+  </rule>
+  <rule family="ipv6">
+    <source address="fe80::/10"/>
+    <accept/>
+  </rule>
+</zone>

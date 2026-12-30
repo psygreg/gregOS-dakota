@@ -36,10 +36,20 @@ variables:
   # Baked into org.opencontainers.image.ref.name: the `bootc upgrade`
   # origin. Gaming gets its own repo since tags are release channels.
   image-repo: gregos-dakota
+  # Passed to setup-image.sh (desktop vs server app set and Docker units).
+  gregos-variant: default
   ownership-variant: default
   (?):
   - gaming == true:
       ownership-variant: gaming
+  - server == true:
+      image-repo: gregos-dakota-server
+      gregos-variant: server
+      ownership-variant: server
+  - server == true and gaming == true:
+      image-repo: gregos-dakota-server
+      gregos-variant: server
+      ownership-variant: server-gaming
 
 config:
   commands:
@@ -49,7 +59,7 @@ config:
         --root /layer --basis /ownership/ownership/basis.json
 
     - |
-      bash /layer/usr/share/gregos/setup-image.sh /layer default
+      bash /layer/usr/share/gregos/setup-image.sh /layer %{gregos-variant}
 
     - |
       prepare-image.sh \

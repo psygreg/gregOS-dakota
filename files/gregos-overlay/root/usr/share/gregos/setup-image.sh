@@ -84,6 +84,15 @@ link_system podman.socket sockets.target
 rm -f "$ROOT/usr/lib/tmpfiles.d/noctalia-greeter.conf" \
     "$ROOT/usr/lib/pam.d/greetd"
 
+# --- Docker: server variants only --------------------------------------------
+# The daemon and its socket are enabled by default so `docker` works after
+# boot. containerd is pulled in by docker.service's Wants=.
+if [[ "$VARIANT" == server* ]]; then
+    link_system containerd.service multi-user.target
+    link_system docker.socket sockets.target
+    link_system docker.service multi-user.target
+fi
+
 link_user gregos-trash-cleanup.timer timers.target
 link_user gregos-clamshell.service default.target
 # oo7 is the Secret Service provider on Dakota; niri does not go through
@@ -166,6 +175,36 @@ for app in \
     io.github.benjamimgois.goverlay net.lutris.Lutris; do
     rm -f "$ROOT/usr/share/flatpak/preinstall.d/${app}.preinstall"
 done
+
+# Server variants keep only the basic desktop app set: Nautilus (native),
+# GNOME Text Editor (Flatpak), Disks (native), Resources and Helium (Flatpaks),
+# the Nautilus previewer, GTK3 adw themes, and the ChairLift control center
+# installed from common's Homebrew Brewfile. Everything else in the shared
+# Flatpak preinstall list is desktop-only.
+if [[ "$VARIANT" == server* ]] && [[ -d "$ROOT/usr/share/flatpak/preinstall.d" ]]; then
+    server_keep=(
+        net.imput.helium
+        net.nokyan.Resources
+        org.gnome.TextEditor
+        org.gnome.NautilusPreviewer
+        org.gtk.Gtk3theme.adw-gtk3
+        org.gtk.Gtk3theme.adw-gtk3-dark
+    )
+    for preinstall in "$ROOT"/usr/share/flatpak/preinstall.d/*.preinstall; do
+        [[ -e "$preinstall" ]] || continue
+        app="$(basename "$preinstall" .preinstall)"
+        keep=0
+        for allowed in "${server_keep[@]}"; do
+            if [[ "$app" == "$allowed" ]]; then
+                keep=1
+                break
+            fi
+        done
+        if [[ "$keep" == 0 ]]; then
+            rm -f "$preinstall"
+        fi
+    done
+fi
 
 # --- remove unwanted upstream desktop entries -------------------------------
 # FDSDK vim is built without a GUI and its patch hides vim.desktop, but the

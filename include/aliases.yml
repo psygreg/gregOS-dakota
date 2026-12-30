@@ -18,6 +18,7 @@ aliases:
   crates: https://static.crates.io/
   dbmx: https://dbmx.net/
   dotat: https://dotat.at/prog/
+  docker_download: https://download.docker.com/linux/static/stable/
   fedora_koji: https://kojipkgs.fedoraproject.org/packages/
   fedora_rpms: https://src.fedoraproject.org/rpms/
   onepassword_cli: https://cache.agilebits.com/dist/1P/op2/pkg/

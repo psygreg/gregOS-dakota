@@ -10,6 +10,9 @@ export image_tag := env("BUILD_IMAGE_TAG", "latest")
 # gregOS Dakota always starts from the gaming stack (OGC kernel, 32-bit
 # libraries, gamescope). Keep the option explicit for BuildStream cache keys.
 export gaming := env("BUILD_GAMING", "true")
+# Server variants add Docker and strip desktop-only Flatpak apps. Enable with
+# BUILD_SERVER=true or select the server / server-nvidia recipes.
+export server := env("BUILD_SERVER", "false")
 # The pinned upstream signed boot layer is verified (not signed): this option
 # enables boot-layer.yml certificate/signature verification and lockdown kargs.
 export secure_boot_signing := env("BUILD_SECURE_BOOT_SIGNING", "true")
@@ -62,6 +65,9 @@ bst *ARGS:
         fi
         if [[ ! " ${EFFECTIVE_BST_FLAGS} " =~ [[:space:]]-o[[:space:]]+gaming[[:space:]]+(true|false)([[:space:]]|$) ]]; then
             EFFECTIVE_BST_FLAGS="${EFFECTIVE_BST_FLAGS} -o gaming {{gaming}}"
+        fi
+        if [[ ! " ${EFFECTIVE_BST_FLAGS} " =~ [[:space:]]-o[[:space:]]+server[[:space:]]+(true|false)([[:space:]]|$) ]]; then
+            EFFECTIVE_BST_FLAGS="${EFFECTIVE_BST_FLAGS} -o server {{server}}"
         fi
         if [[ ! " ${EFFECTIVE_BST_FLAGS} " =~ [[:space:]]-o[[:space:]]+secure_boot_signing[[:space:]]+(true|false)([[:space:]]|$) ]]; then
             EFFECTIVE_BST_FLAGS="${EFFECTIVE_BST_FLAGS} -o secure_boot_signing {{secure_boot_signing}}"
@@ -187,6 +193,8 @@ validate:
     python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_gaming_session scripts.test_just_overrides
     just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
+    BUILD_SERVER=true just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
+    BUILD_SERVER=true just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
     echo "gregOS Dakota validation passed"
 
 # Usage: just release [--apply] [sha=<full-40-character-SHA>]
@@ -202,19 +210,22 @@ release *FLAGS:
 # ── Build ─────────────────────────────────────────────────────────────
 # Build the OCI image and load it into podman.
 #
-# Variant selects which top-level OCI element to build:
-#   all     → both default and nvidia, sequentially  (refs below)
-#   default → oci/bluefin.bst                        ({{image_name}}:{{image_tag}})
-#   nvidia  → oci/bluefin-nvidia.bst                 ({{image_name}}-nvidia:{{image_tag}})
+# Variant selects which top-level OCI element and BuildStream options to build:
+#   all           → default, nvidia, server and server-nvidia, sequentially
+#   default       → oci/bluefin.bst                        ({{image_name}}:{{image_tag}})
+#   nvidia        → oci/bluefin-nvidia.bst                 ({{image_name}}-nvidia:{{image_tag}})
+#   server        → oci/bluefin.bst -o server true         ({{image_name}}-server:{{image_tag}})
+#   server-nvidia → oci/bluefin-nvidia.bst -o server true  ({{image_name}}-server-nvidia:{{image_tag}})
 #
 # Usage:
-#   just build              # builds BOTH variants (default + nvidia)
+#   just build              # builds ALL variants (default + nvidia + server + server-nvidia)
 #   just build default      # only default bluefin variant
 #   just build nvidia       # only nvidia variant
+#   just build server       # only server (AMD/Intel) variant
+#   just build server-nvidia# only server NVIDIA variant
 #
 # When variant=all we run the per-variant build recursively so each one
-# also runs its own export, leaving two podman refs:
-# dakota:latest and dakota-nvidia:latest.
+# also runs its own export, leaving four podman refs.
 [group('build')]
 build variant="all":
     #!/usr/bin/env bash
@@ -227,13 +238,21 @@ build variant="all":
         else
             echo "==> Skipping nvidia variant (BUILD_SKIP_NVIDIA=1)"
         fi
+        just build server
+        if [ "${BUILD_SKIP_NVIDIA:-}" != "1" ]; then
+            just build server-nvidia
+        else
+            echo "==> Skipping server-nvidia variant (BUILD_SKIP_NVIDIA=1)"
+        fi
         exit 0
     fi
 
     case "{{variant}}" in
         default) ELEMENT="oci/bluefin.bst" ;;
         nvidia)  ELEMENT="oci/bluefin-nvidia.bst" ;;
-        *) echo "ERROR: unknown variant '{{variant}}' (expected: all | default | nvidia)" >&2; exit 1 ;;
+        server)  ELEMENT="oci/bluefin.bst"; export BUILD_SERVER=true ;;
+        server-nvidia) ELEMENT="oci/bluefin-nvidia.bst"; export BUILD_SERVER=true ;;
+        *) echo "ERROR: unknown variant '{{variant}}' (expected: all | default | nvidia | server | server-nvidia)" >&2; exit 1 ;;
     esac
 
     echo "==> Building $ELEMENT with BuildStream (inside bst2 container)..."
@@ -256,7 +275,9 @@ export variant="default":
     case "{{variant}}" in
         default) ELEMENT="oci/bluefin.bst";        FINAL_NAME="{{image_name}}" ;;
         nvidia)  ELEMENT="oci/bluefin-nvidia.bst"; FINAL_NAME="{{image_name}}-nvidia" ;;
-        *) echo "ERROR: unknown variant '{{variant}}' (expected: default | nvidia)" >&2; exit 1 ;;
+        server)  ELEMENT="oci/bluefin.bst";        FINAL_NAME="{{image_name}}-server"; export BUILD_SERVER=true ;;
+        server-nvidia) ELEMENT="oci/bluefin-nvidia.bst"; FINAL_NAME="{{image_name}}-server-nvidia"; export BUILD_SERVER=true ;;
+        *) echo "ERROR: unknown variant '{{variant}}' (expected: default | nvidia | server | server-nvidia)" >&2; exit 1 ;;
     esac
     FINAL_TAG="{{image_tag}}"
 
@@ -340,6 +361,8 @@ export variant="default":
         case "{{variant}}" in
             default) OWNERSHIP_VARIANT="gaming" ;;
             nvidia) OWNERSHIP_VARIANT="nvidia-gaming" ;;
+            server) OWNERSHIP_VARIANT="server-gaming" ;;
+            server-nvidia) OWNERSHIP_VARIANT="server-nvidia-gaming" ;;
         esac
     fi
     OWNERSHIP_ARCH=$($SUDO_CMD podman image inspect --format '{{"{{"}}.Architecture{{"}}"}}' "$FINAL_IMAGE_ID")
@@ -955,11 +978,13 @@ sbom variant="default":
     set -euo pipefail
 
     case "{{variant}}" in
-        default)       ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota";               OUTFILE="dakota.spdx.json";               GAMING="false" ;;
-        nvidia)        ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia";        OUTFILE="dakota-nvidia.spdx.json";        GAMING="false" ;;
-        gaming)        ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota-gaming";        OUTFILE="dakota-gaming.spdx.json";        GAMING="true" ;;
-        nvidia-gaming) ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia-gaming"; OUTFILE="dakota-nvidia-gaming.spdx.json"; GAMING="true" ;;
-        *) echo "ERROR: unknown variant '{{variant}}' (expected: default | nvidia | gaming | nvidia-gaming)" >&2; exit 1 ;;
+        default)       ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota";               OUTFILE="dakota.spdx.json";               GAMING="false"; SERVER="false" ;;
+        nvidia)        ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia";        OUTFILE="dakota-nvidia.spdx.json";        GAMING="false"; SERVER="false" ;;
+        gaming)        ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota-gaming";        OUTFILE="dakota-gaming.spdx.json";        GAMING="true";  SERVER="false" ;;
+        nvidia-gaming) ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia-gaming"; OUTFILE="dakota-nvidia-gaming.spdx.json"; GAMING="true";  SERVER="false" ;;
+        server)        ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota-server";        OUTFILE="dakota-server.spdx.json";        GAMING="{{gaming}}"; SERVER="true" ;;
+        server-nvidia) ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-server-nvidia"; OUTFILE="dakota-server-nvidia.spdx.json"; GAMING="{{gaming}}"; SERVER="true" ;;
+        *) echo "ERROR: unknown variant '{{variant}}' (expected: default | nvidia | gaming | nvidia-gaming | server | server-nvidia)" >&2; exit 1 ;;
     esac
 
     # Persist host-side caches before bind-mounting them into podman.
@@ -991,7 +1016,7 @@ sbom variant="default":
         -v "${HOME}/.config/buildstream-generate:/root/.config/buildstream-generate:rw" \
         -w /src \
         "{{bst2_image}}" \
-        bash -c "bst --no-colors -o secure_boot_signing true -o gaming ${GAMING} show --deps none --format '%{name}' ${ELEMENT}" \
+        bash -c "bst --no-colors -o secure_boot_signing true -o gaming ${GAMING} -o server ${SERVER} show --deps none --format '%{name}' ${ELEMENT}" \
         2>/dev/null || true
 
     # Published images are always signed, so the SBOM resolves the signed
@@ -1019,6 +1044,7 @@ sbom variant="default":
         -e SPDX_NAME="${SPDX_NAME}" \
         -e OUTFILE="${OUTFILE}" \
         -e GAMING="${GAMING}" \
+        -e SERVER="${SERVER}" \
         -e GIT_SHA="${GIT_SHA}" \
         "{{bst2_image}}" \
         bash -c '
@@ -1037,6 +1063,7 @@ sbom variant="default":
                 --deps all \
                 --option secure_boot_signing true \
                 --option gaming "${GAMING}" \
+                --option server "${SERVER}" \
                 --output "/src/${OUTFILE}"
         '
     echo ""

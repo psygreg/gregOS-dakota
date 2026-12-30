@@ -41,10 +41,19 @@ variables:
   # Baked into org.opencontainers.image.ref.name: the `bootc upgrade`
   # origin. Gaming gets its own repo since tags are release channels.
   image-repo: gregos-dakota-nvidia
+  gregos-variant: nvidia
   ownership-variant: nvidia
   (?):
   - gaming == true:
       ownership-variant: nvidia-gaming
+  - server == true:
+      image-repo: gregos-dakota-server-nvidia
+      gregos-variant: server-nvidia
+      ownership-variant: server-nvidia
+  - server == true and gaming == true:
+      image-repo: gregos-dakota-server-nvidia
+      gregos-variant: server-nvidia
+      ownership-variant: server-nvidia-gaming
 
 config:
   commands:
@@ -54,7 +63,7 @@ config:
         --root /layer --basis /ownership/ownership/basis.json
 
     - |
-      bash /layer/usr/share/gregos/setup-image.sh /layer nvidia
+      bash /layer/usr/share/gregos/setup-image.sh /layer %{gregos-variant}
 
     - |
       prepare-image.sh \

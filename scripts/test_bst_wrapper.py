@@ -41,8 +41,9 @@ class BstWrapperTests(unittest.TestCase):
 
     def test_default_uses_project_cpu_baseline(self):
         self.assertEqual(self.run_wrapper(), [
-            "--no-interactive", "-o", "gaming", "false",
-            "-o", "secure_boot_signing", "false", "show", "oci/bluefin.bst",
+            "--no-interactive", "-o", "gaming", "true",
+            "-o", "server", "false",
+            "-o", "secure_boot_signing", "true", "show", "oci/bluefin.bst",
         ])
 
     def test_explicit_cpu_override_is_preserved(self):
@@ -73,6 +74,14 @@ class BstWrapperTests(unittest.TestCase):
             BUILD_GAMING="true", BUILD_SECURE_BOOT_SIGNING="true",
         ), [
             "--no-interactive", "-o", "gaming", "true",
+            "-o", "server", "false",
+            "-o", "secure_boot_signing", "true", "show", "oci/bluefin.bst",
+        ])
+
+    def test_server_option_propagates(self):
+        self.assertEqual(self.run_wrapper(BUILD_SERVER="true"), [
+            "--no-interactive", "-o", "gaming", "true",
+            "-o", "server", "true",
             "-o", "secure_boot_signing", "true", "show", "oci/bluefin.bst",
         ])
 

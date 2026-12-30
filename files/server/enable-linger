@@ -1,0 +1,29 @@
+#!/bin/bash
+# Enable systemd linger for local human accounts on server variants so user
+# services (including rootless containers) start at boot without a login.
+set -euo pipefail
+
+passwd_file="${GREGOS_PASSWD_FILE:-/etc/passwd}"
+linger_dir="${GREGOS_LINGER_DIR:-/var/lib/systemd/linger}"
+loginctl_bin="${GREGOS_LOGINCTL:-/usr/bin/loginctl}"
+systemctl_bin="${GREGOS_SYSTEMCTL:-/usr/bin/systemctl}"
+
+mkdir -p "$linger_dir"
+
+while IFS=: read -r name _ uid _ _ _ shell; do
+    [[ "$uid" =~ ^[0-9]+$ ]] || continue
+    (( uid >= 1000 && uid < 60000 )) || continue
+    case "$shell" in
+        */nologin|*/false) continue ;;
+    esac
+
+    if [[ -x "$loginctl_bin" ]]; then
+        "$loginctl_bin" enable-linger "$name" >/dev/null 2>&1 || true
+    fi
+    # Keep a marker even if logind is temporarily unavailable; the next boot
+    # or logind start then picks the user up.
+    touch "$linger_dir/$name"
+    if [[ -x "$systemctl_bin" ]]; then
+        "$systemctl_bin" start "user@${uid}.service" >/dev/null 2>&1 || true
+    fi
+done < "$passwd_file"

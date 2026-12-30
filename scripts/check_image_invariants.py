@@ -30,6 +30,8 @@ ABSENT_PATHS = (
 
 REQUIRED_PATHS = (
     "elements/gregos/overlay.bst",
+    "elements/gregos/docker.bst",
+    "elements/gregos/server-config.bst",
     "elements/gregos/pinned-boot.bst",
     "elements/gregos/pinned-boot-nvidia.bst",
     "files/secure-boot/dakota-secure-boot",

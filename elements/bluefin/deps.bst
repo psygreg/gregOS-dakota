@@ -155,3 +155,14 @@ depends:
       # x86_64 only: the aarch64 kernel enables neither vmwgfx nor VMCI, so
       # display auto-resize, the reason to ship it, cannot work there yet.
       - bluefin/open-vm-tools.bst
+- server == true:
+    depends:
+      (>):
+      # Docker Engine + compose/buildx plugins for the server variants.
+      # Podman and distrobox stay installed for rootless/container workflows.
+      - gregos/docker.bst
+      # Tailscale-only SSH zone, enabled sshd, and lingering for user services.
+      - gregos/server-config.bst
+      # Docker's bridge network rules use iptables; nftables comes from
+      # gnomeos-deps/deps.bst.
+      - freedesktop-sdk.bst:components/iptables.bst

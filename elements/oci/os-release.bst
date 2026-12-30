@@ -7,3 +7,6 @@ kind: manual
 
 variables:
   os-release-repo: gregos-dakota
+  (?):
+  - server == true:
+      os-release-repo: gregos-dakota-server
