@@ -301,12 +301,6 @@ RELEASES = {
         keys=("filename", "nvidia-version"),
         link="https://www.nvidia.com/en-us/drivers/details/?q={version}",
         note="review: build the NVIDIA kernel modules against the shipped kernels"),
-    # Valve's apt pool keeps every launcher at a versioned path.
-    "gaming/steam-native.bst": Release(
-        "", r"steam-launcher_(?P<version>[0-9.]+)_amd64\.deb", "steam-launcher_{version}_amd64.deb",
-        tag_pattern=r"[0-9]+(?:\.[0-9]+){2,3}", keys=("filename",),
-        feed="https://repo.steampowered.com/steam/dists/stable/steam/binary-amd64/Packages",
-        feed_pattern=r"Filename: pool/steam/s/steam/steam-launcher_(?P<version>[0-9.]+)_amd64\.deb"),
     # Debian 12 security and point-release rebuilds; GTK 2 itself is final.
     "gaming/gtk2-i686.bst": Release(
         "", r"libgtk2\.0-0_(?P<version>[0-9][^_/]*)_i386\.deb", "libgtk2.0-0_{version}_i386.deb",

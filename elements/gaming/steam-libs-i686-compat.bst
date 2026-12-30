@@ -1,5 +1,6 @@
-# Small compatibility symlinks for Debian/Ubuntu-style SONAMEs expected by
-# Valve's 32-bit Steam client packages.
+# Small compatibility symlinks and ld.so configuration for the 32-bit host
+# runtime slice used by Nix Steam, 32-bit games, and Valve's legacy client
+# packages.
 kind: manual
 
 build-depends:
@@ -36,6 +37,15 @@ config:
         "%{install-root}/etc/vulkan/icd.d/${icd}"
     done
 
+    # Keep the host 32-bit library directories visible to ldconfig even
+    # without the retired native Steam bootstrap; Nix Steam pressure-vessel
+    # and native 32-bit binaries discover the host compatibility set this way.
+    install -Dm644 /dev/null "%{install-root}/etc/ld.so.conf.d/00-i386-linux-gnu.conf"
+    cat > "%{install-root}/etc/ld.so.conf.d/00-i386-linux-gnu.conf" <<'EOF'
+    /usr/lib/i386-linux-gnu/GL/default/lib
+    /usr/lib/i386-linux-gnu
+    EOF
+
 public:
   bst:
     split-rules:
@@ -44,3 +54,4 @@ public:
         - /usr/lib/i386-linux-gnu/libbz2.so.1.0
         - /usr/lib/i386-linux-gnu/GL/vulkan
         - /etc/vulkan/icd.d/**
+        - /etc/ld.so.conf.d/**

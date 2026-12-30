@@ -1,8 +1,9 @@
 kind: compose
 
-# Compose the small 32-bit runtime slice native Steam needs, but expose a
-# narrow split so the final filter does not install the whole i686
-# freedesktop-sdk userspace over the native x86_64 image.
+# Compose the small 32-bit runtime slice used by Nix Steam, 32-bit games, and
+# legacy compatibility clients, but expose a narrow split so the final filter
+# does not install the whole i686 freedesktop-sdk userspace over the native
+# x86_64 image.
 build-depends:
 - core/sandbox-tools.bst
 # 32-bit GLVND/GLX/EGL fixes Steam's libGL.so.1 bootstrap checks.
@@ -124,6 +125,7 @@ public:
       - "/usr/lib/i386-linux-gnu/GL/default/share/vulkan/**"
       - "/usr/lib/i386-linux-gnu/GL/vulkan"
       - "/etc/vulkan/icd.d/**"
+      - "/etc/ld.so.conf.d/**"
 
       # GLVND/GLX/EGL runtime
       - "/usr/lib/i386-linux-gnu/libEGL.so*"

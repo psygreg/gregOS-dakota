@@ -118,5 +118,6 @@ in
   # default, so entries like pkgs.vscode or pkgs.steam work here.
   home.packages = [
     # pkgs.hello
+    # pkgs.steam   # Steam is not shipped in the image; install it optionally here.
   ];
 }

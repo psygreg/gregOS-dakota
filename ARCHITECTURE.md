@@ -30,6 +30,10 @@ oci/bluefin-nvidia.bst
     └── oci/layers/bluefin-nvidia-boot-stack.bst -> gregos/pinned-boot-nvidia.bst
 ```
 
+The gaming stack ships gamescope, 32-bit host graphics libraries, controller
+rules and Gaming Mode scaffolding, but intentionally does not ship Steam:
+users install Steam optionally through Home Manager (`pkgs.steam`).
+
 The boot layer is a separate OCI top layer; `oci/bluefin-base.bst` and
 `oci/bluefin-nvidia-base.bst` explicitly forbid `/usr/lib/modules` in the base,
 which our populated payload does not violate.

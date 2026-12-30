@@ -1,8 +1,9 @@
 # OpenGamingCollective Steam gamescope session, shown to users as Gaming Mode.
 #
 # Ships the Steam session definition and helper shims used by SteamOS-style
-# Gaming Mode. Native gamescope and native /usr/bin/steam are provided by the
-# host gaming stack.
+# Gaming Mode. Native gamescope comes from the host gaming stack; Steam itself
+# is not shipped by the image and is expected to be installed through Home
+# Manager (pkgs.steam) on PATH when Gaming Mode is used.
 kind: manual
 
 sources:
@@ -23,7 +24,6 @@ depends:
 - freedesktop-sdk.bst:components/polkit.bst
 - freedesktop-sdk.bst:components/tar.bst
 - gaming/gamescope-session.bst
-- gaming/steam-native.bst
 
 variables:
   strip-binaries: ''

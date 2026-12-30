@@ -339,7 +339,6 @@ FEEDS = {
     "extensions.gnome.org": '{"version_tag": 99999, "version": 77}',
     # Only the pinned 615 branch qualifies; 999 is another driver branch.
     "download.nvidia.com": "href='620.99.77/' href='999.1.2/' href='620.1.2/'",
-    "steampowered.com": "Filename: pool/steam/s/steam/steam-launcher_99.88.77.66_amd64.deb",
     "ftp-master.debian.org": '[{"libgtk2.0-0": {"oldstable": {"2.24.99-9+deb12u9": {}}}}]',
     "alsa-project.org": "alsa-utils-9.8.7.tar.bz2 alsa-utils-9.8.8.tar.bz2 alsa-utils-1.2.14.tar.bz2",
     "developers.yubico.com": "<entry><title>pam_u2f-99.88.77.tar.gz</title></entry>",

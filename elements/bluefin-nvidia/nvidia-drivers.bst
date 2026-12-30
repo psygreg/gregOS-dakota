@@ -214,7 +214,7 @@ config:
     # library_path is a bare soname, so this one JSON serves the 64-bit
     # and 32-bit Vulkan loaders alike; each resolves its own ELF class
     # through ld.so (the i386 dirs are on the ld path via
-    # gaming/steam-native.bst's /etc/ld.so.conf.d/00-i386-linux-gnu.conf).
+    # gaming/steam-libs-i686-compat.bst's /etc/ld.so.conf.d/00-i386-linux-gnu.conf).
     if [ -f nvidia_icd.json ]; then
         install -Dm644 nvidia_icd.json \
             "%{install-root}/usr/share/vulkan/icd.d/nvidia_icd.json"

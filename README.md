@@ -19,6 +19,12 @@ libraries, gamescope session) with **niri + Noctalia** on top.
   `pam_oo7` hooks (mirroring Dakota's `gdm-password`); `oo7-daemon.service` is
   wired into the niri user manager. `system-auth` keeps fingerprint support for
   sudo/polkit.
+- **Native Steam is not shipped**: the upstream gaming stack's Valve
+  launcher/bootstrap (`/usr/bin/steam`, `/usr/lib/steam`, desktop entry and
+  icons) is removed. Install Steam optionally through Home Manager
+  (`pkgs.steam` in `home.nix`) or Flatpak. The 32-bit host graphics slice,
+  Nix graphics bundles and Valve controller/VR udev rules stay so Nix Steam,
+  32-bit games and controllers work; Gaming Mode uses the user-installed Steam.
 - **niri + Noctalia** replace GNOME Shell:
   - niri (upstream maintainer COPR; refuses the unpatched 26.04 package)
   - Noctalia shell and Noctalia Greeter (Terra)

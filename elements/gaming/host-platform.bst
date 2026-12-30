@@ -1,12 +1,11 @@
 # Host-side gaming runtime support inspired by Bazzite / OpenGamingCollective.
 #
-# Steam is delivered as a native host launcher/bootstrap; other launchers/tools
-# still come from Flathub in gaming/flatpak-apps.bst. This stack is the
-# immutable host layer expected from a good gaming OS: controller udev rules,
-# gaming sysctls, native gamescope, MangoHud/vkBasalt, InputPlumber,
-# OGC gamescope-session, Vulkan discovery links, SDL/controller data,
-# low-latency audio compatibility libraries, and common Wayland/X11/evdev/libusb
-# glue used by native helper tools.
+# Steam is NOT shipped in the image; users install it optionally through Home
+# Manager (pkgs.steam) or Flatpak. This stack keeps the immutable host layer a
+# gaming OS needs: controller udev rules, gaming sysctls, native gamescope,
+# MangoHud/vkBasalt, InputPlumber, OGC gamescope-session, Vulkan discovery
+# links, SDL/controller data, low-latency audio compatibility libraries, and
+# common Wayland/X11/evdev/libusb glue used by native helper tools.
 kind: stack
 
 depends:
@@ -14,13 +13,19 @@ depends:
   # tuning daemon: Dakota ships no Feral GameMode.
   - gaming/sysctl.bst
 
-  # Native Steam launcher/bootstrap. The client self-updates into user state,
-  # but the host owns /usr/bin/steam, desktop integration, bootstrap runtime,
-  # and Steam's udev rules.
-  - gaming/steam-native.bst
+  # Valve's controller/VR udev rules stay on the host so a Nix- or
+  # Flatpak-installed Steam can open Steam Controllers, Deck/ROG Ally inputs
+  # and DualSense/Xbox pads directly.
+  - freedesktop-sdk.bst:components/steam-devices.bst
 
   # Native gamescope compositor for SteamOS/Bazzite-style Gaming Mode.
   - gaming/gamescope.bst
+
+  # 32-bit host graphics/runtime slice (Mesa GL/Vulkan, GLVND, X11, audio,
+  # SDL and GTK2 compatibility). It contains no Steam binaries; it feeds
+  # gregos-nix-graphics' /run/opengl-driver-32 bundle and 32-bit games,
+  # including a Nix-installed Steam client.
+  - gaming/steam-libs-i686.bst
 
   # Native overlays/post-processing expected by Bazzite-style gaming tools and
   # OGC gamescope sessions. Flatpak games can still use runtime extensions;
@@ -38,10 +43,8 @@ depends:
   # Dakota's backends for Steam's system update page and "Switch to Desktop".
   - gaming/session-integration.bst
 
-  # Valve's udev rules for Steam Controller, Steam Deck/Jupiter devices,
-  # DualSense/DualShock, Switch Pro, Xbox receivers, and other pads Steam
-  # Input needs permission to open directly. They are installed from Valve's
-  # native Steam package by gaming/steam-native.bst.
+  # Valve's udev rules are declared above; the SDL controller database keeps
+  # pad mappings consistent across native tools, Flatpaks and Steam.
   - gaming/sdl-gamecontrollerdb.bst
 
   # Vulkan loader/link compatibility for native host tools. Mesa/NVIDIA ICDs

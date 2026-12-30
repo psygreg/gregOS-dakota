@@ -1,7 +1,8 @@
 # Gaming Flatpak preinstall declarations.
 #
-# Steam is native in gaming/steam-native.bst. For the rest of the launcher/tool
-# set we keep Dakota close to its GNOME OS base by declaring Flathub preinstalls.
+# Steam is not shipped in the image; users install it optionally through Home
+# Manager (pkgs.steam) or Flatpak. For the rest of the launcher/tool set we keep
+# Dakota close to its GNOME OS base by declaring Flathub preinstalls.
 # bluefin/firstboot-services.bst owns the first-boot preinstall service; this element
 # only drops more *.preinstall files into /usr/share/flatpak/preinstall.d/ for
 # that service to consume.
