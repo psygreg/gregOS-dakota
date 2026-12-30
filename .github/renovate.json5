@@ -3,20 +3,16 @@
   "extends": [
     "local>projectbluefin/renovate-config:org-inherited-config"
   ],
-  // Renovate targets the testing staging branch. PRs land on testing first,
-  // are built and validated, then the promote-testing-to-main workflow opens a
-  // squash PR to advance main (triggering :stable promotion). This matches the
-  // bluefin/bluefin-lts model. Renovate PRs targeting testing are explicitly
-  // exempted from the "must target main" gate in pr-triage.yml.
-  // Note: track-bst-sources.yml manages most BuildStream refs directly and
-  // intentionally targets main — it is not Renovate-managed. The bluefin-bling
-  // release archives below are the exception.
-  "baseBranchPatterns": ["testing"],
+  // This fork has a single main branch. Renovate opens PRs against main;
+  // BuildStream source pins, kernels and the pinned boot images are refreshed
+  // by the weekly update-sources.yml workflow instead, so Renovate is limited
+  // to GitHub Actions and the bluefin-bling release archives below.
+  "baseBranchPatterns": ["main"],
   "branchPrefix": "renovate/",
 
   // Limit Renovate to GitHub Actions and workflow image refs, plus the
   // bluefin-bling release archives. Other BuildStream sources are tracked
-  // separately by track-bst-sources.yml.
+  // separately by update-sources.yml.
   "enabledManagers": ["github-actions", "custom.regex"],
 
   "customManagers": [

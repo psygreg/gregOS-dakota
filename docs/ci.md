@@ -5,10 +5,15 @@ disagrees with this page.
 
 ## Pipeline
 
+This fork carries `build.yml` and `update-sources.yml`; the other workflows in
+the table below describe upstream Dakota and are not present in
+`.github/workflows/` here.
+
 | Workflow | Trigger | Purpose |
 |---|---|---|
+| `update-sources.yml` | Weekly Monday 04:40 UTC, manual dispatch | Refresh BuildStream source pins, kernels, core junctions and the pinned upstream signed boot-image digests; run fork invariant/validation guards; commit only `elements/**` and `pin/upstream-boot.env` to `main` |
+| `build.yml` | Weekly Tuesday 04:40 UTC, pushes/PRs to `main`, manual | Build/export/chunkify/lint/push the AMD/Intel and NVIDIA images on the self-hosted runner |
 | `validate.yml` | PR and merge queue targeting `testing`, `next`, or `main` | Workflow checks, patch drift, and default/NVIDIA BST graphs |
-| `build.yml` | Relevant pushes to `testing`, labelled same-repo PRs, manual | Build the four x86 variants through remote execution, in a standard and a gaming job |
 | `publish.yml` | Successful build workflow on `testing`/`next`, manual recovery | Export CAS artifacts, publish immutable and stream tags, sign, attest, and attach SBOMs |
 | `e2e.yml` | Manual only | Run testsuite suites against an explicitly published image |
 | `build-aarch64.yml` | Manual only; automatic ARM CI paused | Build the decoupled aarch64 image on explicit request |

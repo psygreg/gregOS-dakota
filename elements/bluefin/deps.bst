@@ -83,6 +83,10 @@ depends:
   - bluefin/evolution-ews.bst
   - bluefin/ifuse.bst
   - bluefin/alsa-utils.bst
+  # Printer configuration app plus the CUPS daemon/filters stack; the
+  # junction override keeps the full system-config-printer GUI instead of
+  # upstream's stripped gnome-control-center helper module.
+  - gnome-build-meta.bst:core-deps/system-config-printer.bst
   - bluefin/brlaser.bst
   - bluefin/powertop.bst
   # - bluefin/lsp-plugins-lv2.bst

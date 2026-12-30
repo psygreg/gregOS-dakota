@@ -7,6 +7,10 @@ libraries, gamescope session) with **niri + Noctalia** on top.
 - AMD/Intel image: `ghcr.io/psygreg/gregos-dakota` (tags `latest`, `stable`, `YYYYMMDD`, short SHA)
 - NVIDIA image: `ghcr.io/psygreg/gregos-dakota-nvidia` (same tags)
 - Weekly build: Tuesdays 04:40 UTC on the self-hosted runner (`self-hosted` tag)
+- Weekly upstream refresh: Mondays 04:40 UTC (`.github/workflows/update-sources.yml`)
+  advances BuildStream source pins, kernels, core junctions and the pinned
+  upstream signed boot-image digests, validates fork invariants, and commits to
+  `main` before the Tuesday build
 - Switch/install with `bootc` as usual (`sudo bootc switch ghcr.io/psygreg/gregos-dakota:latest`).
 
 ## What this fork changes relative to Dakota
@@ -45,6 +49,9 @@ libraries, gamescope session) with **niri + Noctalia** on top.
 - **Full Noto script coverage**: alongside Noto CJK (Chinese/Japanese/Korean),
   the non-CJK Noto script font set is shipped so Dzongkha/Tibetan, Burmese,
   Indic and other scripts render instead of falling back to DejaVu glyph boxes.
+- **Printer Settings app**: `system-config-printer` (Print Settings) ships with
+  the CUPS daemon/filters stack and cups-pk-helper instead of upstream's
+  stripped library-only helper module for the removed gnome-control-center.
 - **Performance/defaults preserved**:
   - laptop lid/power policy, UPower, logind, clamshell service, niri display
     setup, zswap defaults (25%, zstd, shrinker; no removed `zpool` karg)
@@ -173,8 +180,12 @@ share rounds timestamps and breaks the ownership export validation. Remove
 - `scripts/build-userspace-payload.sh` + `scripts/payload-inner.sh` — payload
   builder (niri/Noctalia/greetd/snapd/Nix/LinuxToys/helpers + private closure)
 - `pin/upstream-boot.env` — upstream gaming image digests matching this fork
-  base commit (upstream `testing` images, signed)
+  base commit (upstream `testing` images, signed); refreshed weekly by
+  `scripts/update_upstream_boot.py`
 - `ci/buildstream.conf` — low-resource BuildStream config
+- `.github/workflows/update-sources.yml` — Monday 04:40 UTC upstream source and
+  boot-pin refresh, guarded by `scripts/check_image_invariants.py` and
+  `just validate` before committing to `main`
 - `.github/workflows/build.yml` — weekly self-hosted build/export/chunkify/lint/push
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the dependency and boot-layer

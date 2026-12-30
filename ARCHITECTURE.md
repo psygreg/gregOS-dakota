@@ -2,7 +2,8 @@
 
 This repository is a BuildStream fork of `projectbluefin/dakota` at the
 upstream `testing` snapshot matching the pinned signed boot image digests in
-`pin/upstream-boot.env` (upstream image revision 27f9304).
+`pin/upstream-boot.env` (initially upstream image revision 27f9304; the digests
+are refreshed weekly by `.github/workflows/update-sources.yml`).
 
 ## Image composition
 
@@ -36,6 +37,9 @@ users install Steam optionally through Home Manager (`pkgs.steam`).
 `freedesktop-sdk.bst:components/noto-fonts.bst` is staged alongside GNOME OS'
 Noto CJK so non-CJK scripts (Tibetan/Dzongkha, Myanmar/Burmese, Indic, …) have
 real glyphs rather than DejaVu boxes.
+The Printer Settings app (`system-config-printer`) overrides gnome-build-meta's
+stripped library-only helper element so the standalone GUI, desktop entry,
+icons, translations and CUPS daemon/filters stack ship with the image.
 
 The boot layer is a separate OCI top layer; `oci/bluefin-base.bst` and
 `oci/bluefin-nvidia-base.bst` explicitly forbid `/usr/lib/modules` in the base,
@@ -50,7 +54,12 @@ gaming images instead of rebuilding/signing the kernel and modules, so
 NVIDIA kernel modules likewise come from the pinned signed NVIDIA image; our
 `nvidia-drivers.bst` only extracts the userspace bundle. Any future change to
 the kernel or out-of-tree modules requires re-pinning (or a fork signing key,
-which would no longer be EAC2-well-known).
+which would no longer be EAC2-well-known). `.github/workflows/update-sources.yml`
+refreshes the pin weekly with `scripts/update_upstream_boot.py`, which fails
+closed unless both upstream variants share the same OCI revision/source labels;
+before committing it runs `scripts/check_image_invariants.py` and `just validate`
+and rejects any change outside `elements/**` and `pin/upstream-boot.env`, so the
+fork overlay, Nix/Home Manager and firmware behavior stay user-controlled.
 
 EAC Linux v2 additionally requires every boot-chain key to be in Epic's
 well-known list. As of the pinned upstream build, Dakota's key is still

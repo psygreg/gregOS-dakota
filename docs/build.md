@@ -74,8 +74,19 @@ just bst show --deps all oci/bluefin.bst             # full dependency graph
 
 ## Updating source pins
 
-Run the same source-update logic as CI from a feature branch with a clean working
-tree (based on `upstream/testing` for normal development):
+`.github/workflows/update-sources.yml` runs every Monday at 04:40 UTC (one day
+before the Tuesday image build). It runs the shared BuildStream source updater
+(tracked elements, release assets, kernels and the atomic core junctions
+including local patch checks), advances `pin/upstream-boot.env` to upstream's
+current signed `:testing` images with `scripts/update_upstream_boot.py`, then
+runs `just validate` (fork image invariants, regression tests and both
+BuildStream graphs) before committing only updater-owned paths
+(`elements/**`, `pin/upstream-boot.env`) to `main`. A failed target keeps its
+previous pin; the workflow reports the failure after committing any successful
+updates. Boot-pin updates fail closed if the AMD/Intel and NVIDIA upstream
+images disagree on revision.
+
+Run the same logic locally from a feature branch with a clean working tree:
 
 ```bash
 just update-sources --list                  # preview the scope, no network or writes
@@ -84,6 +95,7 @@ just update-sources --group bundle          # everything except core junctions
 just update-sources --group core-junctions  # GNOME Build Meta + matching SDK, plugins, patches
 just update-sources --group kernels         # standard + OGC kernel refs and OGC suffix
 just update-sources --element bluefin/gum.bst
+just update-boot                            # advance pin/upstream-boot.env from upstream :testing
 
 git diff
 just validate

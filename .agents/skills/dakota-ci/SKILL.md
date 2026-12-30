@@ -27,6 +27,7 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 
 1. **Route the Workflow**: Identify the failing workflow:
    - `validate.yml`: PR graph checks and patch drift
+   - `update-sources.yml`: weekly fork source/boot-pin refresh with invariant and graph guards
    - `build.yml` / `build-aarch64.yml`: Remote execution x86/ARM builds into CAS
    - `publish.yml`: CAS artifact checkout, squashing, tagging, signing
    - `build-iso.yml`: Weekly `dakota-nvidia:testing` (`bluefin-testing-x86_64.iso`) and manual `stable` (`bluefin-stable-x86_64.iso`) live ISO build, QEMU smoke-boot, and R2 rotation
@@ -44,7 +45,8 @@ Workflow YAML in `.github/workflows/` is the current source of truth. Do not rel
 - **e2e Workflow Gate**: `e2e.yml` runs only via `workflow_dispatch` against an already-published tag. It does **not** gate PRs.
 - **Atomic Matrices**: Do not cancel or serialize matrix siblings (the `standard` and `gaming` jobs in `build`, `pr-image` and `publish-image`) without explicit human approval. Each job covers two variants, so a job's result alone does not show which of its images built or published; read the step logs and the publish job summary.
 - **Truth in Reporting**: Never report CI as green while workflows are pending, queued, or skipped.
-- **A Failed Track Freezes One Pin Silently**: `track-bst-sources.yml` tolerates per-element failures — the element keeps its current pin, `update_sources.py` restores its file, and the bundle PR lists it under "Not updated" while every other element ships. Nothing else advances that pin, so an obsolete local patch can stall an element for weeks. When a bundled source update lands, check the bundle PR's "Not updated" table; reconcile the patch (refresh it, or delete it when upstream adopted its content) instead of waiting for the next run.
+- **A Failed Track Freezes One Pin Silently**: `update-sources.yml` tolerates per-element failures — the element keeps its current pin and `update_sources.py` restores its file while every other element ships; the workflow still commits successful updates and then fails the run so the failed target is visible in the log. Nothing else advances that pin, so an obsolete local patch can stall an element for weeks. On a red weekly run, reconcile that element's patch (refresh it, or delete it when upstream adopted its content) instead of waiting for the next run.
+- **Fork Guards Before Auto-Commit**: `update-sources.yml` only commits `elements/**` and `pin/upstream-boot.env`; `scripts/check_image_invariants.py`, `just validate` and the fork regression tests must pass first. Never relax the invariant checker or the path allowlist to make an upstream update land — fix the overlay or pin the conflicting element instead. Nix/Home Manager and firmware updates stay user-controlled.
 
 ## Common Rationalizations
 

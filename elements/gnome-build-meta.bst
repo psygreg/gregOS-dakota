@@ -54,5 +54,9 @@ config:
     - secure_boot_signing == true:
         gnomeos/initramfs/signed-modules.bst: bluefin/signed-modules.bst
 
+    # gregOS ships the standalone Printer Settings app; upstream keeps only
+    # the stripped helper module for the removed gnome-control-center.
+    core-deps/system-config-printer.bst: bluefin/system-config-printer.bst
+
     plugins/buildstream-plugins.bst: plugins/buildstream-plugins.bst
     plugins/buildstream-plugins-community.bst: plugins/buildstream-plugins-community.bst

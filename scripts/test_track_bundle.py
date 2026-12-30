@@ -21,7 +21,6 @@ from pathlib import Path
 from unittest import mock
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-WORKFLOW = REPOSITORY / ".github/workflows/track-bst-sources.yml"
 sys.path.insert(0, str(REPOSITORY / ".github/scripts"))
 
 import track_bundle  # noqa: E402
@@ -431,33 +430,6 @@ class ComposeTests(GitFixture):
         self.assertTrue(result.pushed)
         self.assertNotEqual(self.git("rev-parse", "origin/auto/track-bundle"), tip)
         self.assertEqual(self.gh_calls()[-1]["argv"][:3], ["pr", "edit", "7"])
-
-
-class WorkflowWiringTests(unittest.TestCase):
-    """Every track_bundle.py call in the workflow must parse against the CLI."""
-
-    def invocations(self):
-        text = WORKFLOW.read_text().replace("\\\n", " ")
-        return [shlex.split(m.group(1))
-                for m in re.finditer(r"python3 \.github/scripts/track_bundle\.py ([^\n]+)", text)]
-
-    def test_invocations_parse(self):
-        calls = self.invocations()
-        self.assertEqual({c[0] for c in calls}, {"record-element", "compose"})
-        for argv in calls:
-            with self.subTest(argv=argv[:3]), \
-                    mock.patch.object(track_bundle, "cmd_record_element", return_value=0), \
-                    mock.patch.object(track_bundle, "cmd_record", return_value=0), \
-                    mock.patch.object(track_bundle, "cmd_compose", return_value=0):
-                track_bundle.main(argv)
-
-    def test_workflow_splits_main_and_nvidia_prs(self):
-        calls = self.invocations()
-        compose = [argv for argv in calls if argv[0] == "compose"]
-        self.assertEqual([argv[argv.index("--scope") + 1] for argv in compose],
-                         ["non-nvidia", "nvidia"])
-        self.assertIn("auto/track-nvidia", compose[1])
-        self.assertIn("chore(deps): update NVIDIA sources", compose[1])
 
 
 if __name__ == "__main__":

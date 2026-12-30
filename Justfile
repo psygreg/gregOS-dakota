@@ -159,6 +159,11 @@ secure-boot-keygen kind="release":
 update-sources *FLAGS:
     python3 scripts/update_sources.py "$@"
 
+# Advance pin/upstream-boot.env to upstream's current signed :testing images.
+[group('dev')]
+update-boot:
+    python3 scripts/update_upstream_boot.py
+
 # Populate the pinned upstream signed boot layer from pin/upstream-boot.env.
 [group('dev')]
 fetch-boot:
@@ -173,11 +178,13 @@ payload:
 # Complete offline validation gate for gregOS Dakota developers and CI.
 [group('dev')]
 validate:
-    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate files/gregos-overlay/root/usr/libexec/gregos/console-shim
+    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py scripts/update_upstream_boot.py scripts/check_image_invariants.py files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate files/gregos-overlay/root/usr/libexec/gregos/console-shim
     bash -n scripts/fetch-upstream-boot.sh scripts/build-userspace-payload.sh scripts/payload-inner.sh
     bash -n files/gregos-overlay/root/usr/share/gregos/setup-image.sh
     bash -n files/gregos-overlay/root/usr/libexec/gregos/etc-users-merge files/gregos-overlay/root/usr/libexec/gregos/nix-graphics files/gregos-overlay/root/usr/libexec/gregos/nix-graphics-generate
     bash -n files/secure-boot/dakota-secure-boot
+    python3 scripts/check_image_invariants.py
+    python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_gaming_session scripts.test_just_overrides
     just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
     echo "gregOS Dakota validation passed"

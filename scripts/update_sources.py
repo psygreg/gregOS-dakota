@@ -110,6 +110,8 @@ TRACKED = [
     # anitya sources: release-monitoring.org names the newest stable release.
     ("bluefin/boost.bst", "boost", ""),
     ("bluefin/nfs-utils.bst", "nfs-utils", ""),
+    # Standalone Printer Settings app; same anitya release as GBM's helper.
+    ("bluefin/system-config-printer.bst", "system-config-printer", ""),
     ("bluefin/nicstat.bst", "nicstat", ""),
     ("bluefin/rpcbind.bst", "rpcbind", ""),
     ("plugins/buildstream-plugins.bst", "buildstream-plugins",
@@ -705,6 +707,10 @@ def update_core() -> None:
     sync_alsa_utils(fdsdk_file(source[1], "elements/components/alsa-lib.bst"))
     sync_p11_kit_units(fdsdk_file(source[1], "elements/components/p11-kit.bst"))
     sync_evolution_ews(gbm_file(sha[1], "elements/core-deps/evolution-data-server.bst"))
+    # Dakota carries its own patches on both junctions; a newer upstream tree
+    # must still accept them before the core pins are accepted.
+    check_patches("gnome-build-meta.bst")
+    check_patches("freedesktop-sdk.bst")
 
 
 def update(element: str, out: Path | None) -> None:

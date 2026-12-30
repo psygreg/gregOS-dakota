@@ -1,0 +1,136 @@
+name: Weekly upstream updates
+
+on:
+  schedule:
+    # Monday 04:40 UTC, one day before the Tuesday 04:40 UTC image build so the
+    # scheduled build consumes the refreshed pins and boot-layer digest.
+    - cron: "40 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run updates and guards without committing
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gregos-dakota-upstream-updates
+  cancel-in-progress: false
+
+env:
+  BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2
+
+jobs:
+  update:
+    name: Refresh upstream pins and validate fork invariants
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+          token: ${{ github.token }}
+
+      - name: Setup Just
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2
+        with:
+          tool: just
+
+      - name: Ensure Podman
+        run: |
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman info >/dev/null
+          podman pull "$BST2_IMAGE"
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # Shared updater: tracked elements, kernels, release assets and core
+      # junctions (including local patch checks for every patched target).
+      # Partial failures keep their previous pins and are reported at the end.
+      - name: Update BuildStream source pins
+        id: update_sources
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          just update-sources --failure-dir "$RUNNER_TEMP/tracked"
+          rc=$?
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      # Advances the pinned upstream signed boot images only when both
+      # variants resolve to the same upstream revision and carry upstream
+      # source/revision OCI labels; failures keep the old pin.
+      - name: Update pinned upstream signed boot images
+        id: update_boot
+        continue-on-error: true
+        run: python3 scripts/update_upstream_boot.py
+
+      - name: Reject changes outside updater-owned paths
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          git status --short
+          if git diff --quiet; then
+            echo "No upstream changes"
+            exit 0
+          fi
+          while read -r status path; do
+            if [ "$status" != "M" ]; then
+              echo "::error::Unexpected change type $status for $path" >&2
+              exit 1
+            fi
+            case "$path" in
+              elements/*|pin/upstream-boot.env) ;;
+              *)
+                echo "::error::Updater changed protected path: $path" >&2
+                exit 1
+                ;;
+            esac
+          done < <(git diff --name-status)
+          if [ -n "$(git ls-files --others --exclude-standard)" ]; then
+            echo "::error::Updater left untracked files" >&2
+            git status --short >&2
+            exit 1
+          fi
+
+      # Fails if an update would drop a gregOS customization, alter Nix /
+      # firmware behavior, or leave a junction/override/patch broken.
+      - name: Check fork image invariants and validate
+        if: ${{ !cancelled() }}
+        run: just validate
+
+      - name: Commit and push weekly updates
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "No upstream updates to commit"
+            exit 0
+          fi
+          git add elements pin/upstream-boot.env
+          git diff --cached --stat
+          summary="$(git diff --cached --name-only | sed 's/^/- /')"
+          git commit -m "chore(updates): weekly upstream source and boot pin refresh" \
+            -m "$summary" \
+            -m "Assisted-by: github-actions[bot] <github-actions[bot]@users.noreply.github.com>"
+          git push origin HEAD:main
+
+      - name: Fail if any updater reported errors
+        if: ${{ !cancelled() && (steps.update_sources.outcome == 'failure' || steps.update_boot.outcome == 'failure') }}
+        run: |
+          echo "::error::One or more upstream updates failed; successful changes were committed and failed targets keep their previous pins. See the updater log above." >&2
+          exit 1
