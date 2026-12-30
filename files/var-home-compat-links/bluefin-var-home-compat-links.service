@@ -1,0 +1,19 @@
+[Unit]
+Description=Create legacy /var/home compatibility symlinks to /home
+After=local-fs.target systemd-tmpfiles-setup.service
+RequiresMountsFor=/home
+Before=systemd-user-sessions.service
+Before=accounts-daemon.service
+Before=display-manager.service
+Before=gdm.service
+ConditionPathExists=/home
+ConditionPathIsDirectory=/var/home
+ConditionPathIsSymbolicLink=!/var/home
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/bluefin-var-home-compat-links
+
+[Install]
+WantedBy=multi-user.target

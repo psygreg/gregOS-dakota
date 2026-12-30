@@ -128,6 +128,7 @@ depends:
 
   - bluefin/bindmounts.bst
   - bluefin/migrate-var-home-passwd.bst
+  - bluefin/var-home-compat-links.bst
 
   # Incus — system container and VM manager.
   - bluefin/incus.bst

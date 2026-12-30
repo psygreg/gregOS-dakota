@@ -1,0 +1,51 @@
+#!/usr/bin/bash
+# Compatibility symlinks for legacy /var/home paths on installs whose /home is
+# an independent filesystem. Dakota bind-mounts /var/home onto /home, leaving
+# /var/home the physical home; on installs whose /home is a separate mount
+# (for example an fstab /home subvolume carried across a bootc switch from a
+# Fedora Atomic image), /var/home is an empty leftover and legacy configs that
+# hardcode /var/home/<name> break.
+#
+# Mirror each top-level entry of /home as /var/home/<name> -> /home/<name>
+# without replacing the bootc-managed /var/home directory itself. Bind-layout
+# installs are left untouched: there /home and /var/home are the same
+# underlying directory (same device:inode).
+#
+# VAR_HOME_COMPAT_ROOT=/some/dir operates on $ROOT/home and $ROOT/var/home
+# (tests only; leave unset in production).
+
+set -euo pipefail
+
+ROOT="${VAR_HOME_COMPAT_ROOT:-}"
+HOME_DIR="${ROOT}/home"
+VAR_HOME_DIR="${ROOT}/var/home"
+
+log() { echo "bluefin-var-home-compat-links: $*"; }
+
+if [ -L "$VAR_HOME_DIR" ] || [ ! -d "$VAR_HOME_DIR" ] || [ ! -d "$HOME_DIR" ]; then
+    exit 0
+fi
+
+# Bind layout: /home is /var/home mounted over itself; links inside it would
+# point back into the same directory tree.
+home_id="$(stat -c '%d:%i' -- "$HOME_DIR")"
+var_home_id="$(stat -c '%d:%i' -- "$VAR_HOME_DIR")"
+if [ "$home_id" = "$var_home_id" ]; then
+    exit 0
+fi
+
+shopt -s nullglob dotglob
+for src in "$HOME_DIR"/*; do
+    name="${src##*/}"
+    [ "$name" = "lost+found" ] && continue
+    [ -e "$src" ] || [ -L "$src" ] || continue
+    dest="${VAR_HOME_DIR}/${name}"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        continue
+    fi
+    if ! ln -sT -- "$src" "$dest"; then
+        log "FAILED to create symlink $dest -> $src"
+        exit 1
+    fi
+    log "created $dest -> $src"
+done

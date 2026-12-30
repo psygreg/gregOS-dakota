@@ -120,6 +120,11 @@ starting BuildStream and the cleanup step removes it after export.
   Fedora-built payload binaries
 - `bluefin/deps.bst` stages `freedesktop-sdk.bst:components/python3-requests.bst`
   so LinuxToys imports `requests` with the image's `/usr/bin/python3`
+- `bluefin-var-home-compat-links.service` mirrors top-level `/home` entries as
+  `/var/home/<name>` symlinks when `/home` is an independent filesystem, so
+  legacy `/var/home` paths from Fedora Atomic installs keep resolving without
+  replacing the bootc-managed `/var/home` directory; it no-ops when `/home`
+  and `/var/home` are the same bind-mounted directory
 - the persistent Nix store is bind-mounted at `/nix` from `/home/nix` (works
   both with an fstab `/home` subvolume and the upstream `/var/home` bind);
   masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
