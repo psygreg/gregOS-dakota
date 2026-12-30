@@ -5,10 +5,16 @@ DefaultDependencies=no
 # /etc is a read-only composefs view until ostree-remount bind-mounts the
 # writable deployment /etc (after local-fs target). Do not order before
 # systemd-udevd: udevd is needed to bring up the device units var.mount
-# depends on. Instead finish before tmpfiles/sysinit and retrigger udev from
-# the helper once the service groups are in /etc.
+# depends on. Instead finish before tmpfiles/sysinit and before the early
+# services that resolve service accounts, and re-apply udev from the helper
+# once the service groups are in /etc.
 After=systemd-remount-fs.service ostree-remount.service local-fs.target
 Before=systemd-tmpfiles-setup.service sysinit.target
+Before=systemd-sysusers.service bootc-sysusers-shadow-sync.service
+Before=systemd-timesyncd.service systemd-oomd.service systemd-resolved.service
+Before=systemd-networkd.service
+Before=systemd-journalctl.socket systemd-journalctl-metrics.socket
+Before=gregos-nix-store.service gregos-noctalia-greeter-setup.service
 Conflicts=shutdown.target initrd-switch-root.target
 Before=shutdown.target initrd-switch-root.target
 ConditionPathExists=/usr/etc/passwd

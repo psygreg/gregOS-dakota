@@ -47,11 +47,18 @@ for db in passwd group shadow gshadow; do
     unset seen additions
 done
 
-# Early udev coldplug ran before /etc had the service groups. Re-apply the
-# rules now so DRM/input/sound/TPM device nodes get the right groups before
-# logind and the greeter start.
+# Early udev coldplug ran before /etc had the service groups. udevd resolves
+# GROUP=/OWNER= names while parsing rule files, so the lines for missing
+# groups were dropped from its in-memory ruleset (DRM renderD* then keeps its
+# kernel 0600 root:root mode and GPU clients silently fall back to llvmpipe).
+# `udevadm control --reload` only re-parses when the rule files changed, so
+# touch a marker rule in the writable /run tree first; then reload and
+# re-apply the rules to existing devices with change events.
 if [[ -z "$prefix" && "$changed" == 1 && -S /run/udev/control ]] \
         && command -v udevadm >/dev/null 2>&1; then
+    install -d /run/udev/rules.d
+    printf '# gregos-etc-users-merge: reload marker\n' \
+        > /run/udev/rules.d/99-gregos-etc-users-merge.rules
     udevadm control --reload >/dev/null 2>&1 || true
     udevadm trigger --action=change --settle >/dev/null 2>&1 || true
 fi

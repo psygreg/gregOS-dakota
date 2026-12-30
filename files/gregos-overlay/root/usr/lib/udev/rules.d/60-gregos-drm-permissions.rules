@@ -1,0 +1,10 @@
+# Fallback permissions for DRM render nodes.
+#
+# udev resolves GROUP= names while it parses rule files. After a bootc switch
+# from another image, /etc/group can be missing the render group until the
+# service accounts are merged, so 50-udev-default.rules' renderD* line is
+# dropped and renderD* keeps the kernel's 0600 root:root mode. GPU-accelerated
+# clients (Electron/Zed, Vulkan/EGL loaders) then fall back to llvmpipe.
+# Set the same 0666 mode upstream intends with a mode-only line that cannot
+# fail group resolution.
+SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"

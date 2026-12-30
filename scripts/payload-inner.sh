@@ -63,7 +63,7 @@ fetch_cached_url() {
 
 echo "== installing Fedora ${FEDORA_RELEASE} packages =="
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
-    greetd noctalia xwayland-satellite snapd squashfuse busybox \
+    greetd noctalia xwayland-satellite xorg-x11-server-Xwayland snapd squashfuse busybox \
     nix nix-daemon nix-legacy patchelf binutils jq curl tar zstd xz \
     cpio rpm2cpio adw-gtk3-theme blackbox-terminal
 
@@ -93,7 +93,7 @@ dnf5 install -y --refresh --setopt=install_weak_deps=False \
     noctalia-greeter
 
 PKGS=(
-    greetd noctalia noctalia-greeter xwayland-satellite niri
+    greetd noctalia noctalia-greeter xwayland-satellite xorg-x11-server-Xwayland niri
     snapd squashfuse busybox nix nix-core nix-daemon nix-legacy nix-system
     adw-gtk3-theme blackbox-terminal
 )
@@ -101,6 +101,7 @@ PKGS=(
 for p in /usr/bin/niri /usr/bin/niri-session /usr/bin/noctalia \
          /usr/bin/noctalia-greeter /usr/bin/noctalia-greeter-compositor \
          /usr/bin/noctalia-greeter-session /usr/bin/xwayland-satellite \
+         /usr/bin/Xwayland \
          /usr/bin/greetd /usr/bin/snap /usr/libexec/snapd/snapd \
          /usr/libexec/snapd/snap-confine /usr/bin/nix /usr/bin/nix-daemon \
          /usr/bin/nix-store /usr/bin/blackbox-terminal; do
@@ -315,9 +316,9 @@ while IFS= read -r -d '' f; do patch_elf "$f"; done < <(find "$LIBDIR" -type f -
 
 # Sanity: required entrypoints must exist.
 for req in /usr/bin/niri /usr/bin/noctalia /usr/bin/noctalia-greeter \
-           /usr/bin/greetd /usr/bin/snap /usr/bin/nix /usr/bin/nix-daemon \
-           /usr/bin/linuxtoys /usr/bin/niri-resume /usr/bin/latencydevil \
-           /usr/bin/starship /usr/bin/nirimod; do
+           /usr/bin/Xwayland /usr/bin/greetd /usr/bin/snap /usr/bin/nix \
+           /usr/bin/nix-daemon /usr/bin/linuxtoys /usr/bin/niri-resume \
+           /usr/bin/latencydevil /usr/bin/starship /usr/bin/nirimod; do
     [[ -x "$OUT$req" ]] || { echo "FATAL: missing payload file $req" >&2; exit 1; }
 done
 [[ -s "$LIBDIR/libs.placeholder" ]] 2>/dev/null || true

@@ -57,7 +57,7 @@ gregOS-specific userspace in a throwaway latest-stable Fedora container
 (`fedora:latest`, refreshed with `podman pull` on every run):
 
 - niri (COPR), Noctalia + Noctalia Greeter (Fedora/Terra), greetd,
-  xwayland-satellite, blackbox-terminal
+  xwayland-satellite with xorg-x11-server-Xwayland, blackbox-terminal
 - snapd, squashfuse, busybox, Nix 2.35
 - LinuxToys RPM, niri-resume, latencydevil, JetBrainsMono Nerd Font, starship
 - sloth-bash defaults and NiriMod (pure Python GTK4/libadwaita)
@@ -81,9 +81,19 @@ starting BuildStream and the cleanup step removes it after export.
   `gregos-etc-users-merge.service` appends service accounts missing from
   `/etc` after a bootc switch from another image (bootc preserves modified
   `/etc/passwd`/`/etc/group`), ordered after `ostree-remount.service` and
-  `local-fs.target` and before tmpfiles/sysinit, retriggering udev so device
-  nodes receive the service groups; and `/usr/lib64/security` is linked to the
-  multiarch PAM module directory for Fedora-built payload binaries
+  `local-fs.target` and before tmpfiles/sysinit and the early units that
+  resolve those accounts (sysusers, timesyncd, oomd, resolved, networkd,
+  journalctl sockets); it drops a marker rule under `/run/udev/rules.d` and
+  reloads/retriggers udev so device nodes get the service groups (udevd
+  resolves `GROUP=` at rule parse time and keeps its ruleset unless a rule
+  file changes). `60-gregos-drm-permissions.rules` sets renderD* `MODE=0666`
+  without a group token so GPU render nodes stay usable even if the merge is
+  skipped or runs late. `gregos-vconsole-migrate.service` moves a
+  machine-local `vconsole.keymap=` kernel argument into `/etc/vconsole.conf`
+  and out of the BLS entries, because the pinned upstream initramfs ships
+  only `us.map.gz` and fails in the initrd for any other cmdline keymap; and
+  `/usr/lib64/security` is linked to the multiarch PAM module directory for
+  Fedora-built payload binaries
 - masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
 - rewrites the Fedora noctalia-greeter tmpfiles/PAM conflict, sets `/snap`
   symlink and snap-confine setuid fallback

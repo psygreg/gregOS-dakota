@@ -173,10 +173,10 @@ payload:
 # Complete offline validation gate for gregOS Dakota developers and CI.
 [group('dev')]
 validate:
-    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py
+    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate
     bash -n scripts/fetch-upstream-boot.sh scripts/build-userspace-payload.sh scripts/payload-inner.sh
     bash -n files/gregos-overlay/root/usr/share/gregos/setup-image.sh
-    bash -n files/gregos-overlay/root/usr/libexec/gregos/nix-graphics files/gregos-overlay/root/usr/libexec/gregos/nix-graphics-generate
+    bash -n files/gregos-overlay/root/usr/libexec/gregos/etc-users-merge files/gregos-overlay/root/usr/libexec/gregos/nix-graphics files/gregos-overlay/root/usr/libexec/gregos/nix-graphics-generate
     just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
     echo "gregOS Dakota validation passed"

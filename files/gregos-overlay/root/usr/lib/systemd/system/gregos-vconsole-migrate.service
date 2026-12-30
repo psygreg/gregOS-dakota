@@ -1,0 +1,16 @@
+[Unit]
+Description=Move machine-local vconsole.keymap kernel argument into /etc/vconsole.conf
+Documentation=https://github.com/psygreg/gregOS-dakota
+DefaultDependencies=no
+# /boot/loader/entries lives on the boot filesystem mounted by local-fs.target.
+After=local-fs.target
+Before=sysinit.target
+Conflicts=shutdown.target initrd-switch-root.target
+Before=shutdown.target initrd-switch-root.target
+ConditionKernelCommandLine=vconsole.keymap
+ConditionPathExists=/boot/loader/entries
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/gregos/vconsole-karg-migrate

@@ -63,6 +63,7 @@ rm -f "$ROOT/etc/systemd/system/graphical.target.wants/gdm.service" \
 
 link_system greetd.service multi-user.target
 link_system gregos-etc-users-merge.service sysinit.target
+link_system gregos-vconsole-migrate.service sysinit.target
 link_system gregos-niri-config-seed.service graphical.target
 link_system gregos-gnupg-config-seed.service multi-user.target
 link_system gregos-zswap-setup.service sysinit.target
@@ -106,7 +107,10 @@ fi
 # Fedora/Bazzite hosts often use KEYMAP=br in /etc/vconsole.conf. The FDSDK
 # keymap set ships br-abnt2.map.gz but no plain "br" alias, so vconsole setup
 # fails on switched hosts. Add the standard ABNT2 alias without touching the
-# user's vconsole.conf.
+# user's vconsole.conf. Machines whose BLS entry also carries a machine-local
+# vconsole.keymap= karg (set by the old installer) are migrated by
+# gregos-vconsole-migrate.service: the pinned upstream initrd ships only
+# us.map.gz, so the real root's /etc/vconsole.conf must be the source of truth.
 keymap_dir="$ROOT/usr/share/keymaps/i386/qwerty"
 if [[ -e "$keymap_dir/br-abnt2.map.gz" && ! -e "$keymap_dir/br.map.gz" ]]; then
     ln -s br-abnt2.map.gz "$keymap_dir/br.map.gz"
