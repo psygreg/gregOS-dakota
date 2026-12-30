@@ -3,7 +3,7 @@
 # Initialise the persistent Nix store mounted at /nix.
 #
 # The image ships Fedora's Nix packages but no store contents: /nix is a bind
-# mount of /var/home/nix so the store survives image updates. This service
+# mount of /home/nix so the store survives image updates. This service
 # runs before nix-daemon.socket and creates the local store database on first
 # boot. nix-store --init is idempotent, so the same path is safe on every boot
 # and on upgrades from an already populated store.

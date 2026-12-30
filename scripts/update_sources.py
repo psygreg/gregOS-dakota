@@ -138,8 +138,6 @@ DERIVED = {
     "bluefin/p11-kit-server-units.bst": "core-junctions",
     # The release of gnome-build-meta's evolution-data-server (never newer).
     "bluefin/evolution-ews.bst": "core-junctions",
-    # Ghostty's minimum_zig_version; Zig breaks compatibility between minors.
-    "bluefin/zig.bst": "bluefin/ghostty.bst",
 }
 
 
@@ -211,9 +209,6 @@ RELEASES = {
     "bluefin/gum.bst": Release(
         "charmbracelet/gum", r"download/(?P<version>v[0-9.]+)/gum_[0-9.]+_",
         "download/{tag}/gum_{version}_", x86_asset_suffix="_Linux_x86_64.tar.gz"),
-    "bluefin/gtk4-layer-shell.bst": Release(
-        "wmww/gtk4-layer-shell", r"tags/(?P<version>v[0-9.]+)\.tar\.gz",
-        "tags/{tag}.tar.gz"),
     "bluefin/tailscale.bst": Release(
         "tailscale/tailscale", r"tailscale_(?P<version>[0-9.]+)_",
         "tailscale_{version}_", x86_asset_suffix="_amd64.tgz"),
@@ -225,14 +220,6 @@ RELEASES = {
         "projectbluefin/documentation",
         r"download/(?P<version>[0-9]{2}\.[0-9]{2}\.[0-9]+)/bluefin\.pdf",
         "download/{tag}/bluefin.pdf", tag_pattern=r"[0-9]{2}\.[0-9]{2}\.[0-9]+"),
-    # No versioned GitHub releases (only a rolling "tip"), so read tags. Each
-    # release changes the Zig dependency graph, which the generator re-pins.
-    "bluefin/ghostty.bst": Release(
-        "ghostty-org/ghostty", r"ghostty_releases:(?P<version>[0-9.]+)/", "",
-        endpoint="tags?per_page=100",
-        query='[.[].name | select(test("^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+$"))]'
-              ' | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last',
-        generator="files/scripts/generate_ghostty_sources.py", derived=("bluefin/zig.bst",)),
     "bluefin/chairlift.bst": Release(
         "projectbluefin/chairlift", r"download/(?P<version>v[0-9.]+)/chairlift_[0-9.]+_",
         "download/{tag}/chairlift_{version}_", x86_asset_suffix="_linux_amd64.tar.gz"),

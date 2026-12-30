@@ -94,13 +94,21 @@ starting BuildStream and the cleanup step removes it after export.
   only `us.map.gz` and fails in the initrd for any other cmdline keymap; and
   `/usr/lib64/security` is linked to the multiarch PAM module directory for
   Fedora-built payload binaries
-- masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
+- `bluefin/deps.bst` stages `freedesktop-sdk.bst:components/python3-requests.bst`
+  so LinuxToys imports `requests` with the image's `/usr/bin/python3`
+- the persistent Nix store is bind-mounted at `/nix` from `/home/nix` (works
+  both with an fstab `/home` subvolume and the upstream `/var/home` bind);
+  masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
 - rewrites the Fedora noctalia-greeter tmpfiles/PAM conflict, sets `/snap`
   symlink and snap-confine setuid fallback
 - removes the base `20-zswap.toml` karg; our `20-gregos-zswap.toml` sets zswap
   without the removed kernel 7.x `zpool` parameter
-- removes the unwanted Flatpak preinstall files and leaves the Helium/Resources
-  declarations installed by `overlay.bst`
+- removes the unwanted Flatpak preinstall files (Firefox, Mission Center,
+  Bazaar, DistroShelf and the gaming-only entries; `flatpak preinstall` sync
+  uninstalls dropped apps on existing systems) and leaves the Helium/Resources
+  declarations installed by `overlay.bst`; drops the broken upstream
+  `gvim.desktop` launcher, and the overlay's `console-shim` serves Nautilus'
+  `org.gnome.Console.Open` with BlackBox
 - refuses to finish if GNOME shell or GDM leaked back in
 
 ## BuildStream cache and CI

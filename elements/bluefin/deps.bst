@@ -17,9 +17,6 @@ depends:
   - bluefin/uupd.bst
   - bluefin/chairlift.bst
 
-
-  - bluefin/ghostty.bst
-
   - bluefin/fastfetch.bst
   - bluefin/nerd-fonts-symbols.bst
   - bluefin/gum.bst
@@ -67,7 +64,6 @@ depends:
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/mokutil.bst
   - bluefin/xdg-terminal-exec.bst
   - bluefin/xdg-utils.bst
-  - bluefin/gnome-software-shim.bst
   - bluefin/xdg-native-messaging-proxy.bst
   - bluefin/nautilus-python.bst
   # Restores the VTE typelibs the app-drop strips out (dakota#1022)
@@ -134,6 +130,9 @@ depends:
   - bluefin/nethogs.bst
   - bluefin/lm-sensors.bst
   - freedesktop-sdk.bst:components/which.bst
+  # LinuxToys imports requests (with urllib3/certifi/idna/charset-normalizer
+  # and its other runtime deps) through the image's /usr/bin/python3.
+  - freedesktop-sdk.bst:components/python3-requests.bst
   # Expose /usr/share/vulkan/{icd.d,implicit_layer.d,explicit_layer.d} on
   # stock images so external/AppImage Vulkan loaders discover host ICDs.
   - freedesktop-sdk.bst:components/compat-vulkan-link.bst

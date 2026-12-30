@@ -20,8 +20,6 @@ aliases:
   dotat: https://dotat.at/prog/
   fedora_koji: https://kojipkgs.fedoraproject.org/packages/
   fedora_rpms: https://src.fedoraproject.org/rpms/
-  ghostty_deps: https://deps.files.ghostty.org/
-  ghostty_releases: https://release.files.ghostty.org/
   onepassword_cli: https://cache.agilebits.com/dist/1P/op2/pkg/
   onepassword_files: https://downloads.1password.com/
 
@@ -66,7 +64,6 @@ aliases:
   videolan_pub: https://download.videolan.org/pub/
   webkitgtk: https://webkitgtk.org/releases/
   yubico: https://developers.yubico.com/
-  ziglang: https://ziglang.org/
 
   # Gaming stack (elements/gaming/), alias names match cosmic-build-meta
   github-releases: https://github.com/

@@ -22,14 +22,18 @@ libraries, gamescope session) with **niri + Noctalia** on top.
 - **niri + Noctalia** replace GNOME Shell:
   - niri (upstream maintainer COPR; refuses the unpatched 26.04 package)
   - Noctalia shell and Noctalia Greeter (Terra)
-  - greetd, xwayland-satellite, blackbox-terminal, NiriMod, niri-resume
+  - greetd, xwayland-satellite, xorg-x11-server-Xwayland, blackbox-terminal,
+    NiriMod, niri-resume (upstream Ghostty and the broken GVim launcher are
+    not shipped; Nautilus' "Open in Terminal" opens BlackBox)
   - gregOS defaults from the old image: `/etc/niri`, `/usr/share/gregos/niri`,
     `/usr/share/gregos/noctalia`, `/etc/skel` seed configs
 - **LinuxToys, Nix, Snap** are installed in the image, including:
-  - LinuxToys (latest release), its helper scripts and Flatpak/skel defaults
-  - Nix (`nix`, `nix-daemon`, `nix-legacy`), persistent `/nix` bind mount,
-    `nix-daemon.service` enabled and `nix-daemon.socket` masked, Nix graphics
-    bundles generated at first boot from the running Mesa/NVIDIA stack
+  - LinuxToys (latest release), its helper scripts, Flatpak/skel defaults and
+    its Python `requests` stack from `freedesktop-sdk`
+  - Nix (`nix`, `nix-daemon`, `nix-legacy`), persistent `/nix` bind mount
+    backed by `/home/nix`, `nix-daemon.service` enabled and
+    `nix-daemon.socket` masked, Nix graphics bundles generated at first boot
+    from the running Mesa/NVIDIA stack
   - snapd, squashfuse, busybox, `/snap -> var/lib/snapd/snap`, snap mount
     propagation units and tmpfiles
 - **Performance/defaults preserved**:
@@ -38,12 +42,14 @@ libraries, gamescope session) with **niri + Noctalia** on top.
   - EAC2 kernel arguments from `10-gregos-eac2.toml` + `30-gregos-gaming.toml`;
     `lockdown=integrity` comes from the pinned signed boot layer
   - GTK4 `GSK_RENDERER=gl` (LinuxToys `gtk-bmg-fix`), Flatpak global overrides
-- **Flatpak preinstall list** (gaming base, 37 → 31 entries):
-  - removed: `org.mozilla.firefox`, `io.missioncenter.MissionCenter`, and the
-    six gaming-only entries (`com.vysp3r.ProtonPlus`,
-    `com.github.Matoking.protontricks`, `com.heroicgameslauncher.hgl`,
-    `com.usebottles.bottles`, `io.github.benjamimgois.goverlay`,
-    `net.lutris.Lutris`)
+- **Flatpak preinstall list** (gaming base, 37 → 29 entries):
+  - removed: `org.mozilla.firefox`, `io.missioncenter.MissionCenter`,
+    `io.github.kolunmi.Bazaar` (`bazaar.preinstall`),
+    `com.ranfdev.DistroShelf`, and the six gaming-only entries
+    (`com.vysp3r.ProtonPlus`, `com.github.Matoking.protontricks`,
+    `com.heroicgameslauncher.hgl`, `com.usebottles.bottles`,
+    `io.github.benjamimgois.goverlay`, `net.lutris.Lutris`); `flatpak
+    preinstall` sync removes the dropped apps on existing installs
   - added: `net.imput.helium` (Helium Browser, FlatPark, also default handler
     via `/etc/xdg/mimeapps.list`) and `net.nokyan.Resources` (replacing Mission
     Center)

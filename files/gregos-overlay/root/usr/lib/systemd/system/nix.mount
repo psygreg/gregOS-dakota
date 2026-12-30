@@ -4,11 +4,13 @@ Documentation=https://nixos.org/manual/nix/stable/installation/multi-user
 DefaultDependencies=no
 Requires=var-home-nix.service
 After=var-home-nix.service
-RequiresMountsFor=/var/home
+# Back the store with the home filesystem (/home), whether /home is its own
+# mount (anaconda installs) or the upstream bind mount of /var/home.
+RequiresMountsFor=/home
 Before=local-fs.target
 
 [Mount]
-What=/var/home/nix
+What=/home/nix
 Where=/nix
 Type=none
 Options=bind

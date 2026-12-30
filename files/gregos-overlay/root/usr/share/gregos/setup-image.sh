@@ -153,15 +153,27 @@ rm -f "$ROOT/usr/lib/bootc/kargs.d/20-zswap.toml"
 
 # --- Flatpak preinstall list -------------------------------------------------
 # Replace Firefox with Helium (FlatPark) and Mission Center with Resources
-# (both declarations are installed by the overlay). Drop the gaming-only
-# launchers/tools; LinuxToys' postinstall no longer needs to remove them.
+# (both declarations are installed by the overlay). Drop Bazaar and
+# DistroShelf and the gaming-only launchers/tools; LinuxToys' postinstall no
+# longer needs to remove them. Flatpak's `preinstall` sync removes apps whose
+# declaration disappeared from the image (common's bazaar file is named
+# bazaar.preinstall, not by app ID).
 for app in \
     org.mozilla.firefox io.missioncenter.MissionCenter \
+    bazaar com.ranfdev.DistroShelf \
     com.github.Matoking.protontricks com.heroicgameslauncher.hgl \
     com.usebottles.bottles com.vysp3r.ProtonPlus \
     io.github.benjamimgois.goverlay net.lutris.Lutris; do
     rm -f "$ROOT/usr/share/flatpak/preinstall.d/${app}.preinstall"
 done
+
+# --- remove unwanted upstream desktop entries -------------------------------
+# FDSDK vim is built without a GUI and its patch hides vim.desktop, but the
+# source still installs gvim.desktop and GVim icons; drop the broken launcher.
+rm -f "$ROOT/usr/share/applications/gvim.desktop" \
+    "$ROOT/usr/share/icons/hicolor/48x48/apps/gvim.png" \
+    "$ROOT/usr/share/icons/locolor/16x16/apps/gvim.png" \
+    "$ROOT/usr/share/icons/locolor/32x32/apps/gvim.png"
 
 # --- sloth-bash + starship files for new users ------------------------------
 if [[ -d "$ROOT/usr/share/gregos/skel" ]]; then

@@ -35,7 +35,7 @@ config:
     install -Dm644 src/schemas/org.gnome.shell.extensions.custom-command-list.gschema.xml \
       "%{install-root}/usr/share/glib-2.0/schemas/org.gnome.shell.extensions.custom-command-list.gschema.xml"
 
-    # Override bluefin-common's ptyxis keybindings with xdg-terminal-exec (Ghostty in dakota)
+    # Override bluefin-common's ptyxis keybindings with xdg-terminal-exec (BlackBox in dakota)
     install -Dm644 dconf/06-dakota-keybindings \
       "%{install-root}%{sysconfdir}/dconf/db/distro.d/06-dakota-keybindings"
     # Extension defaults that must go through the dconf db (bundled schemas

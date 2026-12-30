@@ -424,17 +424,6 @@ else:
 '''
 
 
-GENERATOR_STUB = r'''import json, os, pathlib, re, sys
-with open(os.environ["CALL_LOG"], "a") as log:
-    log.write(json.dumps(["generator", *sys.argv[1:]]) + "\n")
-path = pathlib.Path("elements/bluefin/ghostty.bst")
-path.write_text(re.sub(r"ghostty_releases:[0-9.]+/ghostty-[0-9.]+",
-                       f"ghostty_releases:{sys.argv[1]}/ghostty-{sys.argv[1]}", path.read_text()))
-if os.environ.get("FAIL_GENERATOR"):
-    sys.exit(1)
-'''
-
-
 class CliTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -457,11 +446,6 @@ class CliTests(unittest.TestCase):
             path = self.bin / name
             path.write_text(f"#!{sys.executable}\n" + STUB)
             path.chmod(0o755)
-        # The Ghostty generator downloads; stand in with a recorder that
-        # rewrites the release version (and can fail after a partial write).
-        generator = self.root / updater.RELEASES["bluefin/ghostty.bst"].generator
-        generator.parent.mkdir(parents=True)
-        generator.write_text(GENERATOR_STUB)
         self.log = self.root / "calls.jsonl"
 
     def cli(self, *args, **env):
@@ -501,33 +485,6 @@ class CliTests(unittest.TestCase):
         self.assertIn("v99.88.77", meta["title"])
         self.assertEqual((self.root / "tracked/files/elements/bluefin/gum.bst").read_bytes(),
                          (self.root / "elements/bluefin/gum.bst").read_bytes())
-
-    def test_generated_release_regenerates_without_tracking(self):
-        path = self.root / "elements/bluefin/ghostty.bst"
-        old = re.search(r"ghostty_releases:([0-9.]+)/", path.read_text())[1]
-        result = self.cli("--element", "bluefin/ghostty.bst", "--record-dir", "tracked")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.calls()
-        self.assertEqual(calls[0][0:3], ["gh", "api", "repos/ghostty-org/ghostty/tags?per_page=100"])
-        self.assertEqual(calls[1:], [["generator", "99.88.77"]])
-        self.assertIn("ghostty_releases:99.88.77/", path.read_text())
-        meta = json.loads((self.root / "tracked/meta/ghostty.json").read_text())
-        self.assertEqual(meta["title"], f"chore(deps): update ghostty {old} -> 99.88.77")
-        self.assertIn(f"compare/v{old}...v99.88.77", meta["links"])
-
-    def test_generated_release_up_to_date_or_failed_leaves_element(self):
-        path = self.root / "elements/bluefin/ghostty.bst"
-        tag = "v" + re.search(r"ghostty_releases:([0-9.]+)/", path.read_text())[1]
-        before = self.snapshot()
-        for env in ({"RELEASE_TAG": tag}, {"FAIL_GENERATOR": "1"}, {"RELEASE_TAG": "tip"}):
-            with self.subTest(env=env):
-                self.log.unlink(missing_ok=True)
-                result = self.cli("--element", "bluefin/ghostty.bst", "--record-dir", "tracked", **env)
-                self.assertEqual(result.returncode, 0 if "RELEASE_TAG" in env and env["RELEASE_TAG"] == tag else 1)
-                self.assertEqual(self.snapshot(), before)
-                self.assertFalse((self.root / "tracked/meta").exists())
-                if "FAIL_GENERATOR" not in env:
-                    self.assertEqual([c[0] for c in self.calls()], ["gh"])
 
     def test_tracking_failure_restores_entire_element_and_records_nothing(self):
         path = self.root / "elements/bluefin/gum.bst"
@@ -954,38 +911,6 @@ if name == "gh":
         result, calls = self.policy(fail_disable=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any(call[:2] == ["git", "push"] for call in calls))
-
-
-class GhosttyZigTests(unittest.TestCase):
-    def setUp(self):
-        spec = importlib.util.spec_from_file_location(
-            "generate_ghostty_sources", REPOSITORY / "files/scripts/generate_ghostty_sources.py")
-        self.gen = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.gen)
-
-    def entry(self, version, sha="e" * 64):
-        return {"x86_64-linux": {"tarball": f"https://ziglang.org/download/{version}/"
-                                            f"zig-x86_64-linux-{version}.tar.xz", "shasum": sha}}
-
-    def test_zig_follows_the_newest_patch_of_ghosttys_minor(self):
-        index = {"master": {}, **{v: self.entry(v) for v in ("0.17.0", "0.17.2", "0.18.0", "0.16.9")}}
-        self.assertEqual(self.gen.zig_for("0.17.0", index), ("0.17.2", "e" * 64))
-        self.assertEqual(self.gen.zig_for("0.16.0", index)[0], "0.16.9")
-        for bad in ({"0.19.0": self.entry("0.19.0", "not-a-sha")},
-                    {"0.19.0": {"x86_64-linux": {"tarball": "https://evil.invalid/zig.tar.xz",
-                                                 "shasum": "e" * 64}}}, {}):
-            with self.subTest(index=bad), self.assertRaises(ValueError):
-                self.gen.zig_for("0.19.0", bad)
-
-    def test_only_the_x86_zig_pin_moves(self):
-        text = (REPOSITORY / "elements/bluefin/zig.bst").read_text()
-        arm = re.search(r'(?m)^  - arch == "aarch64":\n(?:^ {4,}[^\n]*\n)+', text)[0]
-        updated = self.gen.pin_zig(text, "9.8.7", "f" * 64)
-        self.assertIn("url: ziglang:download/9.8.7/zig-x86_64-linux-9.8.7.tar.xz\n      ref: " + "f" * 64,
-                      updated)
-        self.assertIn(arm, updated)
-        with self.assertRaises(ValueError):
-            self.gen.pin_zig("kind: manual\n", "9.8.7", "f" * 64)
 
 
 class WiringTests(unittest.TestCase):

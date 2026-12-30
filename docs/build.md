@@ -182,14 +182,6 @@ GitHub release: a Git tag may exist without a matching Linux archive. The update
 validates the filename and lets BuildStream track its checksum; a malformed feed
 or unavailable download fails without changing the existing pin.
 
-Ghostty publishes versioned tags but no versioned GitHub releases, so the updater
-reads the newest `vX.Y.Z` tag. Each release changes its Zig dependency graph, so
-`files/scripts/generate_ghostty_sources.py <version>` re-pins the release and every
-package listed in its `build.zig.zon.json` (the graph upstream publishes for
-[packagers](https://github.com/ghostty-org/ghostty/blob/main/PACKAGING.md)). It
-refuses a release whose `minimum_zig_version` is newer than `bluefin/zig.bst`; bump
-Zig first, then rerun the update.
-
 An individual failure restores that update's starting files (the entire element
 or junction/patch group), continues the remaining updates, and causes
 a nonzero exit. Successful updates remain for review. Validation and builds are
@@ -289,18 +281,6 @@ Run `just bst build bluefin/common.bst` to exercise the patches against the
 pinned source. A source rewrite that invalidates a patch must be reviewed, not
 worked around by restoring a local config. Check glyph rendering in a booted
 image.
-
-## Ghostty theme and configuration defaults
-
-`bluefin/common.bst` imports Ghostty's GNOME profile from `projectbluefin/common`.
-Because Dakota uses Ghostty as its primary terminal emulator:
-- common's profile sets `theme = light:Catppuccin Latte,dark:Catppuccin Mocha`,
-  so Ghostty follows the GNOME Dark/Light style toggle button out of the box.
-  Dakota carries no patch for it.
-- `patches/ghostty/0001-disable-resize-overlay-by-default.patch` sets the compiled-in
-  default for `resize-overlay` to `never` in `elements/bluefin/ghostty.bst`. This ensures
-  both existing and new user sessions avoid the Wayland resize feedback loop with
-  GNOME Shell/Mutter without relying solely on `/etc/skel` propagation.
 
 ## What NOT to do
 

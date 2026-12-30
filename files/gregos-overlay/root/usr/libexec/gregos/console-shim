@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Serve org.gnome.Console.Open so Nautilus' Ctrl+. opens Ghostty in a folder.
+"""Serve org.gnome.Console.Open so Nautilus' Ctrl+. opens BlackBox in a folder.
 
 Nautilus calls org.freedesktop.Application.Open((as, a{sv})) on
 org.gnome.Console with a list of file URIs.
@@ -14,7 +14,7 @@ from gi.repository import Gio, GLib
 BUS_NAME = "org.gnome.Console"
 OBJECT_PATH = "/org/gnome/Console"
 INTERFACE_NAME = "org.freedesktop.Application"
-GHOSTTY = "/usr/bin/ghostty"
+TERMINAL = "/usr/bin/blackbox-terminal"
 
 INTROSPECTION_XML = f"""<node>
   <interface name='{INTERFACE_NAME}'>
@@ -45,7 +45,7 @@ def open_terminal(uri):
     if directory is None or not os.path.isdir(directory):
         return
     subprocess.Popen(
-        [GHOSTTY, f"--working-directory={directory}", "--gtk-single-instance=false"],
+        [TERMINAL, f"--working-directory={directory}"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
