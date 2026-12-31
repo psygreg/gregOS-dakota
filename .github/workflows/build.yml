@@ -303,7 +303,7 @@ jobs:
             # variant its own log directory (inside its /src mount) so the
             # desktop and server pipelines never rotate the same files.
             for variant in desktop server; do
-              printf '\nlogdir: /src/.bst-logs\n' >> "/var/tmp/gregos-${variant}/ci/buildstream.conf"
+              printf "logdir: /src/.bst-logs\n" >> "/var/tmp/gregos-${variant}/ci/buildstream.conf"
             done
             rm -rf /var/tmp/gregos-desktop/.bst \
                    /var/tmp/gregos-desktop/.build-out \
