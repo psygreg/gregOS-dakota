@@ -27,10 +27,17 @@ if [[ -n "${PERMACACHE_DIR:-}" ]]; then
     )
 fi
 
+# RPM %sysusers scriptlets run systemd-sysusers, which tries to open the
+# kernel audit netlink socket. Containers cannot reach it, so systemd logs
+# "Failed to connect to audit log, ignoring: Invalid argument" for every
+# package with a sysusers scriptlet. It is not a build failure and its
+# account-creation audit records belong to the host, not the throwaway payload
+# container; keep errors and drop the warning chatter.
 podman run --rm \
     --cgroups=disabled \
     --network=host \
     -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
+    -e SYSTEMD_LOG_LEVEL=err \
     "${podman_args[@]}" \
     -v "$repo/scripts/payload-inner.sh:/payload-inner.sh:ro,Z" \
     -v "$out:/out:Z" \

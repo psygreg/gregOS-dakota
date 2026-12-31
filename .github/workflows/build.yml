@@ -205,7 +205,12 @@ jobs:
               break
             fi
             echo "==> Pre-pull attempt ${attempt} failed (rc=${rc}, stalled=${stalled})"
-            tail -30 "${log}" || true
+            # Print the actionable failure lines before the shutdown traceback
+            # BuildStream emits on any error exit (the multiprocessing
+            # finalizers double-remove /tmp and drown out the real cause in a
+            # plain tail).
+            grep -aE 'FAILURE|No artifact caches|Failed to initialize remote|ERROR' "${log}" | tail -20 || true
+            tail -15 "${log}" || true
             sleep 10
           done
           if [[ "${prepull_ok}" != "true" ]]; then
@@ -240,9 +245,42 @@ jobs:
             export_variants=(default nvidia)
             images=("${IMAGE_NAME}" "${IMAGE_NAME}-nvidia")
           fi
-          just bst build oci/bluefin.bst oci/bluefin-nvidia.bst
+          just_build_and_export() {
+            local export_variant="$1"
+            if [ "$export_variant" = "build" ]; then
+              retry_transient just bst build oci/bluefin.bst oci/bluefin-nvidia.bst
+            else
+              retry_transient just export "$export_variant"
+            fi
+          }
+          # buildbox-casd can transiently answer the remote-cache initialization
+          # RPC with "UNKNOWN: Unexpected error in RPC handling", leaving
+          # BuildStream with "No artifact caches available for pulling
+          # artifacts" and exit 127 before any work starts. Retry only that
+          # startup failure; every other error exits immediately.
+          retry_transient() {
+            local attempt log rc
+            for attempt in 1 2 3; do
+              log="$(mktemp)"
+              rc=0
+              "$@" 2>&1 | tee "$log" || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                rm -f "$log"
+                return 0
+              fi
+              if grep -qE 'No artifact caches available for pulling artifacts|Failed to initialize remote .*: UNKNOWN: Unexpected error in RPC handling' "$log" && [ "$attempt" -lt 3 ]; then
+                rm -f "$log"
+                echo "==> transient remote-cache initialization failure; retrying (${attempt}/3)" >&2
+                sleep 5
+                continue
+              fi
+              rm -f "$log"
+              return "$rc"
+            done
+          }
+          just_build_and_export build
           for variant in "${export_variants[@]}"; do
-            just export "${variant}"
+            just_build_and_export "$variant"
           done
           for image in "${images[@]}"; do
             just chunkify "localhost/${image}:latest"
@@ -258,6 +296,15 @@ jobs:
             rm -rf /var/tmp/gregos-desktop /var/tmp/gregos-server
             cp -a "$GITHUB_WORKSPACE" /var/tmp/gregos-desktop
             cp -a "$GITHUB_WORKSPACE" /var/tmp/gregos-server
+            # BuildStream rotates "$logdir/_casd" without locking: it lists
+            # the directory and removes the oldest logs. Two concurrent bst
+            # processes sharing the default logdir race on those removals and
+            # abort with FileNotFoundError before the command runs. Give each
+            # variant its own log directory (inside its /src mount) so the
+            # desktop and server pipelines never rotate the same files.
+            for variant in desktop server; do
+              printf '\nlogdir: /src/.bst-logs\n' >> "/var/tmp/gregos-${variant}/ci/buildstream.conf"
+            done
             rm -rf /var/tmp/gregos-desktop/.bst \
                    /var/tmp/gregos-desktop/.build-out \
                    /var/tmp/gregos-desktop/.build-ownership \
