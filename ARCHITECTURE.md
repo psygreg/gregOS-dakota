@@ -155,6 +155,19 @@ starting BuildStream and the cleanup step removes it after export.
   symlink and snap-confine setuid fallback
 - removes the base `20-zswap.toml` karg; our `20-gregos-zswap.toml` sets zswap
   without the removed kernel 7.x `zpool` parameter
+- `xdg-document-portal.service` exits by design (status 21) when its FUSE mount
+  at `/run/user/$UID/doc` disappears; the shipped unit has no `Restart=`, so a
+  single unmount makes every newly launched Flatpak fail at bwrap setup with
+  `Can't find source path .../doc/by-app/<app-id>` while already-running apps
+  keep working. A user-unit drop-in restarts the portal, lazily unmounts the
+  stale FUSE mount before start and disables the start limit so it self-heals
+  without a reboot
+- `niri-to-umbriel` omits per-user optional includes already supplied by
+  `/etc/xdg/umbriel/config.toml` when the translated config includes that file
+  (otherwise Umbriel reports an include cycle/duplicate for
+  `~/.config/umbriel/noctalia.toml`); `umbriel-config-repair` removes the
+  duplicate entries from configs written by earlier images during
+  `gregos-umbriel-config-seed`
 - removes the unwanted Flatpak preinstall files (Firefox, Mission Center,
   Bazaar, DistroShelf and the gaming-only entries; `flatpak preinstall` sync
   uninstalls dropped apps on existing systems) and leaves the Helium/Resources

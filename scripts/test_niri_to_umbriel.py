@@ -101,8 +101,9 @@ class NiriToUmbrielTests(unittest.TestCase):
         data = tomllib.loads(result.output_text)
 
         self.assertIn("/etc/xdg/umbriel/config.toml", data["include"]["files"])
-        self.assertIn("~/.config/umbriel/gregos-display.toml", data["include"]["optional"]["files"])
-        self.assertIn("~/.config/umbriel/noctalia.toml", data["include"]["optional"]["files"])
+        # The system config already includes these per-user optional layers;
+        # repeating them in the user config makes Umbriel skip them as duplicates.
+        self.assertNotIn("optional", data["include"])
         self.assertTrue(data["general"]["focus_on_activate"])
         self.assertIn("umbriel-resume restore", data["general"]["autostart"])
         self.assertEqual(data["environment"]["GTK_IM_MODULE"], "simple")
@@ -135,6 +136,21 @@ class NiriToUmbrielTests(unittest.TestCase):
         self.assertTrue(any(r.get("corner_radius") == 16 for r in rules))
         self.assertEqual(data["output"]["DP-1"]["mode"], "2560x1440@144")
         self.assertEqual(data["output"]["DP-1"]["position"], [0, 0])
+
+    def test_optional_includes_survive_without_system_include(self) -> None:
+        result = self.translate(
+            'include "noctalia.kdl"\ninclude optional=true "gregos-display.kdl"\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = tomllib.loads(result.output_text)
+        self.assertNotIn("files", data["include"])
+        self.assertEqual(
+            data["include"]["optional"]["files"],
+            [
+                "~/.config/umbriel/noctalia.toml",
+                "~/.config/umbriel/gregos-display.toml",
+            ],
+        )
 
     def test_relative_include_is_inlined(self) -> None:
         result = self.translate(

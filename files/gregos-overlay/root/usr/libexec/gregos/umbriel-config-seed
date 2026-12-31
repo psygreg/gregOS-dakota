@@ -41,6 +41,10 @@ for home in /home/*/; do
             echo "gregos-umbriel-config-seed: installed system-default Umbriel wrapper for ${home}"
         fi
     fi
+    if [[ -x "/usr/libexec/gregos/umbriel-config-repair" ]]; then
+        /usr/libexec/gregos/umbriel-config-repair \
+            --config "${umbriel_config}" || true
+    fi
     chown "${uid}:${gid}" "${umbriel_config}"
     chmod 0644 "${umbriel_config}"
 

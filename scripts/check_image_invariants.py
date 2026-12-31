@@ -41,6 +41,7 @@ REQUIRED_PATHS = (
     "files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel",
     "files/gregos-overlay/root/usr/libexec/gregos/umbriel-display-setup",
     "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed",
+    "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-repair",
     "files/gregos-overlay/root/usr/libexec/gregos/steam-presence-sync",
     "files/gregos-overlay/root/usr/libexec/gregos/gaming-mode",
     "files/gregos-overlay/root/usr/libexec/gregos/greeter-default-session",
@@ -48,6 +49,7 @@ REQUIRED_PATHS = (
     "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.path",
     "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.timer",
     "files/gregos-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-gregos-automount-retry.conf",
+    "files/gregos-overlay/root/usr/lib/systemd/user/xdg-document-portal.service.d/10-gregos-selfheal.conf",
     "elements/bluefin/cifs-utils.bst",
     "elements/bluefin/talloc.bst",
     "files/gregos-overlay/root/usr/share/gregos/dotfiles/umbriel/config.toml",
@@ -152,6 +154,17 @@ REQUIRED_TEXT = {
     ),
     "files/gregos-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-gregos-automount-retry.conf": (
         "StartLimitIntervalSec=0",
+    ),
+    "files/gregos-overlay/root/usr/lib/systemd/user/xdg-document-portal.service.d/10-gregos-selfheal.conf": (
+        "Restart=on-failure",
+        "fusermount3 -uz /run/user/%U/doc",
+        "StartLimitIntervalSec=0",
+    ),
+    "files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel": (
+        "SYSTEM_OPTIONAL_INCLUDES",
+    ),
+    "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed": (
+        "umbriel-config-repair",
     ),
 }
 

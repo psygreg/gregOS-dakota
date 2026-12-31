@@ -49,7 +49,10 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
     automatically migrated by `gregos-niri-to-umbriel` (run by
     `gregos-umbriel-config-seed`), which translates the previous niri config
     to `~/.config/umbriel/config.toml` and is also available manually as
-    `gregos-niri-to-umbriel`
+    `gregos-niri-to-umbriel`. The translator no longer repeats optional
+    `noctalia.toml`/`gregos-display.toml` includes already provided by
+    `/etc/xdg/umbriel/config.toml`, and `umbriel-config-repair` rewrites
+    existing translated configs that had the duplicate include warning
 - **LinuxToys, Nix, Snap** are installed in the image, including:
   - LinuxToys (latest release), its helper scripts, Flatpak/skel defaults and
     its Python `requests` stack from `freedesktop-sdk`
@@ -71,6 +74,10 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
   - EAC2 kernel arguments from `10-gregos-eac2.toml` + `30-gregos-gaming.toml`;
     `lockdown=integrity` comes from the pinned signed boot layer
   - GTK4 `GSK_RENDERER=gl` (LinuxToys `gtk-bmg-fix`), Flatpak global overrides
+  - the Flatpak document portal unit gets `Restart=on-failure`, a stale FUSE
+    unmount before restart and no start rate limit, so loss of
+    `/run/user/$UID/doc` cannot leave all new Flatpak launches failing with
+    `bwrap: Can't find source path .../doc/by-app/...` for the rest of the boot
 - **Flatpak preinstall list** (gaming base, 37 → 29 entries):
   - removed: `org.mozilla.firefox`, `io.missioncenter.MissionCenter`,
     `io.github.kolunmi.Bazaar` (`bazaar.preinstall`),

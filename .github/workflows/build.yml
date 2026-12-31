@@ -263,7 +263,7 @@ jobs:
             for attempt in 1 2 3; do
               log="$(mktemp)"
               rc=0
-              "$@" 2>&1 | tee "$log" || rc=$?
+              "$@" 2>&1 | python3 scripts/ci_tee.py --log "$log" || rc=$?
               if [ "$rc" -eq 0 ]; then
                 rm -f "$log"
                 return 0
@@ -329,7 +329,8 @@ jobs:
                 -e OCI_IMAGE_REVISION="$OCI_IMAGE_REVISION" \
                 -e OCI_IMAGE_VERSION="$OCI_IMAGE_VERSION" \
                 "$BUILDER_CONTAINER" /var/tmp/gregos-pipeline.sh </dev/null 2>&1 \
-                | tee "$log" | sed -u "s/^/[${variant}] /"
+                | python3 "${GITHUB_WORKSPACE}/scripts/ci_tee.py" \
+                    --log "$log" --prefix "[${variant}] "
               echo "${PIPESTATUS[0]}" > "$rc"
             ) &
             echo "$!" > "${RUNNER_TEMP}/pipeline-${variant}.pid"

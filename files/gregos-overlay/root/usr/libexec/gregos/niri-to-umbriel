@@ -28,6 +28,13 @@ SYSTEM_NIRI_CONFIG = Path("/etc/niri/config.kdl")
 SYSTEM_UMBRIEL_CONFIG = Path(
     os.environ.get("GREGOS_UMBRIEL_SYSTEM_CONFIG", "/etc/xdg/umbriel/config.toml")
 )
+# /etc/xdg/umbriel/config.toml already includes these per-user optional layers.
+# When a translated config includes the system config too, listing them again
+# makes Umbriel skip them with "include cycle or duplicate".
+SYSTEM_OPTIONAL_INCLUDES = {
+    "~/.config/umbriel/noctalia.toml",
+    "~/.config/umbriel/gregos-display.toml",
+}
 
 
 class KdlError(RuntimeError):
@@ -1313,9 +1320,15 @@ class Translator:
             lines.append("[include]")
             lines.append(f"files = {toml_value(self.include_files)}")
             lines.append("")
-        if self.include_optional:
+        optional_includes = list(self.include_optional)
+        if self.has_system_include:
+            optional_includes = [
+                path for path in optional_includes
+                if path not in SYSTEM_OPTIONAL_INCLUDES
+            ]
+        if optional_includes:
             lines.append("[include.optional]")
-            lines.append(f"files = {toml_value(self.include_optional)}")
+            lines.append(f"files = {toml_value(optional_includes)}")
             lines.append("")
 
         general = {k: v for k, v in self.general.items() if not k.startswith("_")}
