@@ -74,6 +74,12 @@ bst *ARGS:
         fi
     fi
 
+    # Do not use --privileged here: it bind-mounts every host /dev node into
+    # the container, including hotplugged /dev/bus/usb entries, and a device
+    # that appears or disappears between podman's scan and crun's mount aborts
+    # container creation before bst starts. Bubblewrap and buildbox need only
+    # /dev/fuse, CAP_SYS_ADMIN to create the sandbox namespaces, and an
+    # unmasked procfs; these grants add no host devices.
     # BST_FLAGS allows appending --no-interactive, --config, etc.
     # BST_PODMAN_EXTRA_ARGS allows extra podman flags (e.g. CI mounts a
     # hotfixed BST module over the image copy). Word-splitting is
@@ -81,8 +87,10 @@ bst *ARGS:
     # shellcheck disable=SC2086
     podman run --rm \
         --cgroups=disabled \
-        --privileged \
         --device /dev/fuse \
+        --cap-add SYS_ADMIN \
+        --security-opt seccomp=unconfined \
+        --security-opt unmask=all \
         --network=host \
         ${BST_PODMAN_EXTRA_ARGS:-} \
         -v "{{justfile_directory()}}:/src:rw" \
@@ -98,11 +106,10 @@ prune-cache *FLAGS:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p "${HOME}/.cache/buildstream"
+    # Pruning only needs the cache on disk; no host devices and no sandbox.
     # shellcheck disable=SC2086
     podman run --rm \
         --cgroups=disabled \
-        --privileged \
-        --device /dev/fuse \
         --network=host \
         ${BST_PODMAN_EXTRA_ARGS:-} \
         -v "{{justfile_directory()}}:/src:rw" \
@@ -1009,8 +1016,10 @@ sbom variant="default":
 
     echo "==> Priming BST generated source cache (${ELEMENT})..."
     podman run --rm \
-        --privileged \
         --device /dev/fuse \
+        --cap-add SYS_ADMIN \
+        --security-opt seccomp=unconfined \
+        --security-opt unmask=all \
         --network=host \
         "${RUNTIME_ARGS[@]}" \
         -v "{{justfile_directory()}}:/src:rw" \
@@ -1033,8 +1042,10 @@ sbom variant="default":
     # names in SPDX output (issue #9 fix). Switch to a versioned PyPI release
     # once the project publishes one.
     podman run --rm \
-        --privileged \
         --device /dev/fuse \
+        --cap-add SYS_ADMIN \
+        --security-opt seccomp=unconfined \
+        --security-opt unmask=all \
         --network=host \
         "${RUNTIME_ARGS[@]}" \
         -v "{{justfile_directory()}}:/src:rw" \
@@ -1169,7 +1180,9 @@ lint:
     fi
 
     echo "==> Linting {{image_name}}:{{image_tag}} with bootc container lint..."
-    $SUDO_CMD podman run --rm --cgroups=disabled --privileged --pull=never \
+    # bootc container lint only reads the image root and works without
+    # --privileged, which would bind-mount every host /dev node.
+    $SUDO_CMD podman run --rm --cgroups=disabled --pull=never \
         "{{image_name}}:{{image_tag}}" \
         bootc container lint
 

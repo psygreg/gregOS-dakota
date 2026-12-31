@@ -213,97 +213,104 @@ jobs:
             exit 1
           fi
 
-      - name: Build both desktop images with BuildStream
+      # The desktop and server graphs are independent and share only the
+      # persistent BuildStream cache (/permacache/buildstream); each variant
+      # runs its own workspace copy so .build-out, .build-ownership and .bst
+      # never collide. Both variant pipelines therefore run concurrently inside
+      # the single builder container: BuildStream build, both exports, both
+      # chunkifies and both lints per variant. The buildbox-casd local CAS
+      # accepts the two bst2 containers writing distinct artifact keys.
+      - name: Build, export, chunkify, and lint desktop and server variants
         env:
           BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
           OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
           OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
           OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
+        shell: bash
         run: |
-          docker exec -w "$GITHUB_WORKSPACE" \
-            -e BST_FLAGS="${BST_FLAGS}" \
-            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-            "$BUILDER_CONTAINER" bash -lc \
-            'set -o pipefail; just bst build oci/bluefin.bst oci/bluefin-nvidia.bst'
+          set -euo pipefail
 
-      - name: Build both server images with BuildStream
-        env:
-          BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
-          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
-          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
-          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" \
-            -e BST_FLAGS="${BST_FLAGS}" \
-            -e BUILD_SERVER=true \
-            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-            "$BUILDER_CONTAINER" bash -lc \
-            'set -o pipefail; just bst build oci/bluefin.bst oci/bluefin-nvidia.bst'
+          docker exec -i "$BUILDER_CONTAINER" bash -c 'cat > /var/tmp/gregos-pipeline.sh' <<'PIPELINE'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ "${BUILD_SERVER:-false}" = "true" ]; then
+            export_variants=(server server-nvidia)
+            images=("${IMAGE_NAME}-server" "${IMAGE_NAME}-server-nvidia")
+          else
+            export_variants=(default nvidia)
+            images=("${IMAGE_NAME}" "${IMAGE_NAME}-nvidia")
+          fi
+          just bst build oci/bluefin.bst oci/bluefin-nvidia.bst
+          for variant in "${export_variants[@]}"; do
+            just export "${variant}"
+          done
+          for image in "${images[@]}"; do
+            just chunkify "localhost/${image}:latest"
+            podman image prune -f >/dev/null || true
+          done
+          for image in "${images[@]}"; do
+            BUILD_IMAGE_NAME="${image}" just lint
+          done
+          PIPELINE
 
-      # Exports share .build-out and the ownership sidecar, so run them one at
-      # a time. All four images are loaded into rootful podman for chunkify/lint.
-      - name: Export default (AMD/Intel) image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota
-          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
-          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
-          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" \
-            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-            "$BUILDER_CONTAINER" just export default
+          docker exec -e GITHUB_WORKSPACE="${GITHUB_WORKSPACE}" "$BUILDER_CONTAINER" bash -euo pipefail -c '
+            chmod 0755 /var/tmp/gregos-pipeline.sh
+            rm -rf /var/tmp/gregos-desktop /var/tmp/gregos-server
+            cp -a "$GITHUB_WORKSPACE" /var/tmp/gregos-desktop
+            cp -a "$GITHUB_WORKSPACE" /var/tmp/gregos-server
+            rm -rf /var/tmp/gregos-desktop/.bst \
+                   /var/tmp/gregos-desktop/.build-out \
+                   /var/tmp/gregos-desktop/.build-ownership \
+                   /var/tmp/gregos-desktop/.build-ownership-source \
+                   /var/tmp/gregos-server/.bst \
+                   /var/tmp/gregos-server/.build-out \
+                   /var/tmp/gregos-server/.build-ownership \
+                   /var/tmp/gregos-server/.build-ownership-source
+          '
 
-      - name: Export NVIDIA image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota
-          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
-          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
-          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" \
-            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-            "$BUILDER_CONTAINER" just export nvidia
+          run_variant() {
+            local variant="$1" workdir="$2" server="$3"
+            local log="${RUNNER_TEMP}/pipeline-${variant}.log"
+            local rc="${RUNNER_TEMP}/pipeline-${variant}.rc"
+            rm -f "$log" "$rc"
+            (
+              set +e
+              docker exec -w "$workdir" \
+                -e BUILD_SERVER="$server" \
+                -e BST_FLAGS="$BST_FLAGS" \
+                -e OCI_IMAGE_CREATED="$OCI_IMAGE_CREATED" \
+                -e OCI_IMAGE_REVISION="$OCI_IMAGE_REVISION" \
+                -e OCI_IMAGE_VERSION="$OCI_IMAGE_VERSION" \
+                "$BUILDER_CONTAINER" /var/tmp/gregos-pipeline.sh </dev/null 2>&1 \
+                | tee "$log" | sed -u "s/^/[${variant}] /"
+              echo "${PIPESTATUS[0]}" > "$rc"
+            ) &
+            echo "$!" > "${RUNNER_TEMP}/pipeline-${variant}.pid"
+          }
 
-      - name: Export server (AMD/Intel) image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota
-          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
-          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
-          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" \
-            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            -e BUILD_SERVER=true \
-            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-            "$BUILDER_CONTAINER" just export server
+          run_variant desktop /var/tmp/gregos-desktop false
+          run_variant server /var/tmp/gregos-server true
 
-      - name: Export server NVIDIA image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota
-          OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
-          OCI_IMAGE_REVISION: ${{ steps.meta.outputs.sha }}
-          OCI_IMAGE_VERSION: ${{ steps.meta.outputs.date }}
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" \
-            -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            -e BUILD_SERVER=true \
-            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
-            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
-            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
-            "$BUILDER_CONTAINER" just export server-nvidia
+          failed=0
+          for variant in desktop server; do
+            pid="$(cat "${RUNNER_TEMP}/pipeline-${variant}.pid")"
+            wait "$pid" || true
+            rc="$(cat "${RUNNER_TEMP}/pipeline-${variant}.rc" 2>/dev/null || echo 1)"
+            echo "==> ${variant} pipeline finished (rc=${rc})"
+            [[ "$rc" == "0" ]] || failed=1
+          done
+          if [[ "$failed" != "0" ]]; then
+            for variant in desktop server; do
+              echo "===== ${variant} pipeline log (last 60 lines) ====="
+              tail -60 "${RUNNER_TEMP}/pipeline-${variant}.log" || true
+            done
+            echo "ERROR: at least one variant pipeline failed" >&2
+            exit 1
+          fi
 
+      # Runs after both variant builds so it never prunes refs either graph is
+      # still resolving. Keeps /permacache/buildstream so the next run only
+      # pulls artifacts that changed upstream.
       - name: Prune superseded cache entries
         if: always()
         run: |
@@ -311,65 +318,6 @@ jobs:
           if docker container inspect "$builder" >/dev/null 2>&1; then
             docker exec -w "$GITHUB_WORKSPACE" "$builder" just prune-cache || true
           fi
-
-      # Keep the persistent BuildStream cache (/permacache/buildstream) so the
-      # next run only pulls artifacts that changed upstream. Only drop the
-      # workspace's transient staged junction directory.
-      - name: Clean BuildStream workspace before chunkify
-        run: rm -rf .bst
-
-      # Sequential to keep peak memory low on the 4 GB self-hosted server.
-      - name: Chunkify default (AMD/Intel) image
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" bash -lc \
-            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}:latest"; podman image prune -f >/dev/null || true'
-
-      - name: Chunkify NVIDIA image
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" bash -lc \
-            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-nvidia:latest"; podman image prune -f >/dev/null || true'
-
-      - name: Chunkify server (AMD/Intel) image
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" bash -lc \
-            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-server:latest"; podman image prune -f >/dev/null || true'
-
-      - name: Chunkify server NVIDIA image
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e IMAGE_NAME="${IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" bash -lc \
-            'set -euo pipefail; just chunkify "localhost/${IMAGE_NAME}-server-nvidia:latest"; podman image prune -f >/dev/null || true'
-
-      - name: Lint default image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" just lint
-
-      - name: Lint NVIDIA image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota-nvidia
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" just lint
-
-      - name: Lint server image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota-server
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" just lint
-
-      - name: Lint server NVIDIA image
-        env:
-          BUILD_IMAGE_NAME: gregos-dakota-server-nvidia
-        run: |
-          docker exec -w "$GITHUB_WORKSPACE" -e BUILD_IMAGE_NAME="${BUILD_IMAGE_NAME}" \
-            "$BUILDER_CONTAINER" just lint
 
       - name: Login to GHCR
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -513,5 +461,6 @@ jobs:
           touch files/upstream-boot/default/root/.keep files/upstream-boot/nvidia/root/.keep
           find files/gregos-payload/root -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
           rm -f files/boot-keys/private/secure-boot.key
-          rm -f "${RUNNER_TEMP}"/prepull-*.log
+          rm -f "${RUNNER_TEMP}"/prepull-*.log \
+            "${RUNNER_TEMP}"/pipeline-*.log "${RUNNER_TEMP}"/pipeline-*.rc "${RUNNER_TEMP}"/pipeline-*.pid
           echo "Cleanup complete"
