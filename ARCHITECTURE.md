@@ -33,7 +33,12 @@ oci/bluefin-nvidia.bst
 
 The gaming stack ships gamescope, 32-bit host graphics libraries, controller
 rules and Gaming Mode scaffolding, but intentionally does not ship Steam:
-users install Steam optionally through Home Manager (`pkgs.steam`).
+users install Steam optionally through Home Manager (`pkgs.steam`), Flatpak
+or Snap. `gregos-steam-presence-sync` exposes the Gaming Mode login session
+only while a Steam install is found and manages the Flatpak Steam shim, and
+`gaming-mode` resolves the user's Steam at session start (falling back to
+Umbriel if it disappeared); the greeter defaults to Umbriel, so Gaming Mode is
+never picked automatically just because it sorts first.
 `freedesktop-sdk.bst:components/noto-fonts.bst` is staged alongside GNOME OS'
 Noto CJK so non-CJK scripts (Tibetan/Dzongkha, Myanmar/Burmese, Indic, …) have
 real glyphs rather than DejaVu boxes.
@@ -109,8 +114,10 @@ starting BuildStream and the cleanup step removes it after export.
   `/etc` after a bootc switch from another image (bootc preserves modified
   `/etc/passwd`/`/etc/group`), ordered after `ostree-remount.service` and
   `local-fs.target` and before tmpfiles/sysinit and the early units that
-  resolve those accounts (sysusers, timesyncd, oomd, resolved, networkd,
-  journalctl sockets); it drops a marker rule under `/run/udev/rules.d` and
+  resolve those accounts (timesyncd, oomd, resolved, networkd, journalctl
+  sockets; never before `systemd-sysusers.service`, which runs ahead of the
+  early mount chain and would form an ordering cycle dropping
+  `home.mount`/`var.mount`); it drops a marker rule under `/run/udev/rules.d` and
   reloads/retriggers udev so device nodes get the service groups (udevd
   resolves `GROUP=` at rule parse time and keeps its ruleset unless a rule
   file changes). `60-gregos-drm-permissions.rules` sets renderD* `MODE=0666`

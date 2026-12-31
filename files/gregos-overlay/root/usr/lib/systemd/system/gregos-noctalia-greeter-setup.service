@@ -1,7 +1,8 @@
 [Unit]
 Description=Prepare Noctalia Greeter account and state
 Documentation=https://docs.noctalia.dev/greeter/installation/#initialize-greeter-state
-After=local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service
+After=ostree-remount.service local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service
+RequiresMountsFor=/var/lib/noctalia-greeter
 Before=display-manager.service
 
 [Service]

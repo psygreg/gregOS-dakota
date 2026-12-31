@@ -28,9 +28,13 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
 - **Native Steam is not shipped**: the upstream gaming stack's Valve
   launcher/bootstrap (`/usr/bin/steam`, `/usr/lib/steam`, desktop entry and
   icons) is removed. Install Steam optionally through Home Manager
-  (`pkgs.steam` in `home.nix`) or Flatpak. The 32-bit host graphics slice,
+  (`pkgs.steam` in `home.nix`), Flatpak or Snap. The 32-bit host graphics slice,
   Nix graphics bundles and Valve controller/VR udev rules stay so Nix Steam,
-  32-bit games and controllers work; Gaming Mode uses the user-installed Steam.
+  32-bit games and controllers work. Gaming Mode appears at the login screen
+  only while a Steam install is detected (Nix profile, Flatpak, Snap or
+  native); Flatpak Steam gets a managed `/usr/local/bin/steam` shim that is
+  removed with the app, and the greeter defaults to Umbriel so Gaming Mode is
+  never auto-selected.
 - **Umbriel + Noctalia** replace GNOME Shell:
   - Umbriel (Terra), plus `xdg-desktop-portal-umbriel` for screen capture,
     screenshots, input capture and global shortcuts

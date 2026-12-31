@@ -191,15 +191,16 @@ payload:
 # Complete offline validation gate for gregOS Dakota developers and CI.
 [group('dev')]
 validate:
-    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py scripts/update_upstream_boot.py scripts/check_image_invariants.py files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate files/gregos-overlay/root/usr/libexec/gregos/console-shim files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel files/gregos-overlay/root/usr/libexec/gregos/umbriel-display-setup
+    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py scripts/update_upstream_boot.py scripts/check_image_invariants.py files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate files/gregos-overlay/root/usr/libexec/gregos/console-shim files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel files/gregos-overlay/root/usr/libexec/gregos/umbriel-display-setup files/gregos-overlay/root/usr/libexec/gregos/greeter-default-session
     bash -n scripts/fetch-upstream-boot.sh scripts/build-userspace-payload.sh scripts/payload-inner.sh
     bash -n files/gregos-overlay/root/usr/share/gregos/setup-image.sh
     bash -n files/gregos-overlay/root/usr/libexec/gregos/etc-users-merge files/gregos-overlay/root/usr/libexec/gregos/nix-graphics files/gregos-overlay/root/usr/libexec/gregos/nix-graphics-generate
     bash -n files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed files/gregos-overlay/root/usr/libexec/gregos/umbriel-session-scope
+    bash -n files/gregos-overlay/root/usr/libexec/gregos/steam-presence-sync files/gregos-overlay/root/usr/libexec/gregos/gaming-mode files/gaming-session/os-session-select
     bash -n files/secure-boot/dakota-secure-boot
     bash -n files/var-home-compat-links/bluefin-var-home-compat-links
     python3 scripts/check_image_invariants.py
-    python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_gaming_session scripts.test_just_overrides scripts.test_var_home_compat_links scripts.test_niri_to_umbriel scripts.test_umbriel_scripts
+    python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_gaming_session scripts.test_gaming_mode scripts.test_just_overrides scripts.test_var_home_compat_links scripts.test_niri_to_umbriel scripts.test_umbriel_scripts
     just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
     BUILD_SERVER=true just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
@@ -348,7 +349,15 @@ export variant="default":
     # shellcheck disable=SC2016,SC2086
     printf 'FROM %s\nRUN OS_RELEASE_MTIME="$(stat -c %%y /usr/lib/os-release)" \\\n    && USR_LIB_MTIME="$(stat -c %%y /usr/lib)" \\\n    && sed -i "s/^VERSION_ID=.*/VERSION_ID=\\"%s\\"/" /usr/lib/os-release \\\n    && sed -i "s/^IMAGE_VERSION=.*/IMAGE_VERSION=\\"%s\\"/" /usr/lib/os-release \\\n    && touch -d "$OS_RELEASE_MTIME" /usr/lib/os-release \\\n    && touch -d "$USR_LIB_MTIME" /usr/lib\n' "$IMAGE_ID" "$DATE_TAG" "$DATE_TAG" \
         | $SUDO_CMD podman build --pull=never --security-opt label=type:unconfined_t --squash-all ${LABEL_ARGS} --iidfile .build-ownership-source/final-image-id -t "${FINAL_NAME}:${FINAL_TAG}" -f - .
-    $SUDO_CMD podman rmi "$IMAGE_ID" || true
+    # Retry briefly: the desktop and server exports share the rootful podman
+    # store, and a concurrent buildah container can make this best-effort
+    # cleanup fail with "image is in use by a container". The image is
+    # dangling either way and the pipeline's later `podman image prune -f`
+    # removes it, so keep the race out of the build log.
+    for _ in 1 2 3; do
+        $SUDO_CMD podman rmi "$IMAGE_ID" >/dev/null 2>&1 && break
+        sleep 2
+    done
 
     # Validate the actual squashed root once and bind its generated TSV to the
     # immutable final image ID. Chunkify refuses any tag-only/stale manifest.

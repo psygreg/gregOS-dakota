@@ -41,6 +41,12 @@ REQUIRED_PATHS = (
     "files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel",
     "files/gregos-overlay/root/usr/libexec/gregos/umbriel-display-setup",
     "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed",
+    "files/gregos-overlay/root/usr/libexec/gregos/steam-presence-sync",
+    "files/gregos-overlay/root/usr/libexec/gregos/gaming-mode",
+    "files/gregos-overlay/root/usr/libexec/gregos/greeter-default-session",
+    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.service",
+    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.path",
+    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.timer",
     "files/gregos-overlay/root/usr/share/gregos/dotfiles/umbriel/config.toml",
     "files/gregos-overlay/root/usr/share/gregos/umbriel/defaults/config.toml",
     "files/gregos-overlay/root/usr/share/dbus-1/services/org.gnome.Console.service",
@@ -75,6 +81,10 @@ REQUIRED_TEXT = {
     ),
     "elements/gaming/gamescope-session-steam.bst": (
         "gaming/gamescope-session.bst",
+        "Hidden=true",
+    ),
+    "files/gaming-session/io.projectbluefin.dakota.ReturnToGamingMode.desktop": (
+        "NoDisplay=true",
     ),
     "elements/gregos/pinned-boot.bst": (
         "path: files/secure-boot",
@@ -98,6 +108,9 @@ REQUIRED_TEXT = {
         "gregos-etc-users-merge.service",
         "link_system nix.mount local-fs.target",
         "link_system gregos-nix-graphics.service",
+        "gregos-steam-presence-sync.service",
+        "gregos-steam-presence-sync.path",
+        "gregos-steam-presence-sync.timer",
         "20-zswap.toml",
         "GNOME shell/GDM leftover",
     ),
@@ -136,6 +149,12 @@ FORBIDDEN_TEXT = {
     ),
     "files/gregos-overlay/root/usr/share/gregos/setup-image.sh": (
         "disable-module-fwupd",
+    ),
+    # Ordering this merge after local-fs.target and before systemd-sysusers
+    # makes systemd drop home.mount/var.mount/boot-efi.mount from the boot
+    # transaction (nix.mount and early config seeds then see read-only /).
+    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-etc-users-merge.service": (
+        "Before=systemd-sysusers.service",
     ),
 }
 

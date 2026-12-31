@@ -219,6 +219,38 @@ cat > "$OUT/usr/bin/umbriel-settings" <<'EOF'
 exec /usr/lib/gregos/umbriel-settings/AppRun "$@"
 EOF
 chmod 0755 "$OUT/usr/bin/umbriel-settings"
+# Expose the extracted app in the desktop menu; the AppImage root carries the
+# desktop entry and icon appimagetool generated, but nothing installs them.
+install -d "$OUT/usr/share/applications" \
+    "$OUT/usr/share/icons/hicolor/128x128/apps"
+us_desktop="$LTCACHE/umbriel-settings/squashfs-root/umbriel-settings.desktop"
+if [[ -f "$us_desktop" ]]; then
+    sed -e 's|^Exec=.*|Exec=umbriel-settings %f|' \
+        -e 's|^Icon=.*|Icon=umbriel-settings|' \
+        "$us_desktop" > "$OUT/usr/share/applications/umbriel-settings.desktop"
+else
+    cat > "$OUT/usr/share/applications/umbriel-settings.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Umbriel Settings
+Comment=Configure the Umbriel desktop environment
+Exec=umbriel-settings %f
+Icon=umbriel-settings
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupNotify=true
+StartupWMClass=umbriel-settings
+EOF
+fi
+chmod 0644 "$OUT/usr/share/applications/umbriel-settings.desktop"
+us_icon="$(find "$LTCACHE/umbriel-settings/squashfs-root" -maxdepth 3 \
+    -type f -name 'umbriel-settings.png' -print -quit)"
+if [[ -n "$us_icon" ]]; then
+    install -m 0644 "$us_icon" \
+        "$OUT/usr/share/icons/hicolor/128x128/apps/umbriel-settings.png"
+else
+    echo "WARNING: Umbriel-Settings icon not found in AppImage" >&2
+fi
 
 # Prune superseded downloaded assets only after every fetch in this run has
 # succeeded. The active list is written by cached_url_path above.

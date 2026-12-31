@@ -1,7 +1,7 @@
 [Unit]
 Description=Create the backing directory for the gregOS Nix store
 DefaultDependencies=no
-After=systemd-remount-fs.service
+After=systemd-remount-fs.service ostree-remount.service
 RequiresMountsFor=/home
 Before=nix.mount
 

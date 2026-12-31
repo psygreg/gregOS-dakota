@@ -1,0 +1,16 @@
+[Unit]
+Description=Watch Steam installation paths for gregOS Gaming Mode
+After=ostree-remount.service local-fs.target
+
+[Path]
+PathChanged=/var/lib/flatpak/app
+PathChanged=/var/lib/flatpak/exports/bin
+PathChanged=/var/lib/snapd/snap/bin
+PathExistsGlob=/home/*/.nix-profile/bin/steam
+PathExistsGlob=/home/*/.local/state/nix/profiles/profile/bin/steam
+PathExistsGlob=/home/*/.local/share/flatpak/exports/bin/com.valve.Steam
+PathExistsGlob=/home/*/.local/share/flatpak/app/com.valve.Steam
+Unit=gregos-steam-presence-sync.service
+
+[Install]
+WantedBy=multi-user.target

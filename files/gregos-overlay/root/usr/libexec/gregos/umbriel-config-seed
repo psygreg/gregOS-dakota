@@ -17,8 +17,12 @@ for home in /home/*/; do
     uid="$(stat -c '%u' "${home}")"
     gid="$(stat -c '%g' "${home}")"
 
-    # Real users only; never touch root-owned leftovers like lost+found.
+    # Real users only; never touch root-owned leftovers like lost+found or the
+    # Homebrew prefix /home/linuxbrew (which may be owned by the same uid).
     [[ "${uid}" -ge 1000 ]] || continue
+    passwd_entry="$(getent passwd "${uid}" 2>/dev/null || true)"
+    passwd_home="$(printf '%s\n' "${passwd_entry}" | cut -d: -f6)"
+    [[ "${passwd_home##*/}" == "${home##*/}" ]] || continue
 
     umbriel_config="${home}/.config/umbriel/config.toml"
     niri_config="${home}/.config/niri/config.kdl"

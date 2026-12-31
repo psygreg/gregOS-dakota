@@ -72,6 +72,12 @@ else
     echo "gregos-noctalia-greeter-setup: Noctalia greeter state already present"
 fi
 
+# Ensure the greeter never defaults to Gaming Mode merely because its name
+# sorts before Umbriel. An explicit [session] default set by the admin wins.
+if [[ -f "${greeter_state}/greeter.toml" ]]; then
+    /usr/libexec/gregos/greeter-default-session "${greeter_state}/greeter.toml"
+fi
+
 # Repair ownership/mode on existing state without rewriting user configuration.
 for config in "${greeter_state}/greeter.toml" "${greeter_state}/sync.toml"; do
     if [[ -f "${config}" ]]; then

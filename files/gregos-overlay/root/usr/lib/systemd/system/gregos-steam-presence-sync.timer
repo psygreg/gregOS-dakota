@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically refresh gregOS Gaming Mode Steam detection
+
+[Timer]
+OnActiveSec=30s
+OnUnitActiveSec=60s
+AccuracySec=10s
+Unit=gregos-steam-presence-sync.service
+
+[Install]
+WantedBy=timers.target

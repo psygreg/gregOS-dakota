@@ -2,7 +2,10 @@
 Description=Seed gregOS user configuration (Umbriel, Noctalia)
 Documentation=https://github.com/psygreg/gregOS
 ConditionPathExists=/usr/share/gregos/umbriel/config.toml
-After=local-fs.target
+# Users' configs live on the separate /home mount; skip the early boot window
+# where /home still resolves to the read-only composefs root.
+After=ostree-remount.service local-fs.target
+RequiresMountsFor=/home
 Before=display-manager.service
 
 [Service]

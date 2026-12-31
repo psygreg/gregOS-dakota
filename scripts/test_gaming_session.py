@@ -69,17 +69,15 @@ class ScriptCase(unittest.TestCase):
 class SessionSelect(ScriptCase):
     stubs = ("pkexec", "busctl", "steam", "gnome-session-quit")
 
-    def test_steam_desktop_request_switches_to_gnome_and_ends_game_mode(self):
+    def test_steam_desktop_request_ends_gaming_mode_for_the_greeter(self):
         for arg in ("plasma", "plasma-wayland-persistent", "desktop"):
             with self.subTest(arg=arg):
                 self.log.write_text("")
                 result = self.run_script(
                     "os-session-select", arg, XDG_CURRENT_DESKTOP="gamescope")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(self.calls(), [
-                    f"pkexec --disable-internal-agent {HELPER} gnome",
-                    "steam -shutdown",
-                ])
+                # greetd has no GDM timed-login handoff: just shut Steam down.
+                self.assertEqual(self.calls(), ["steam -shutdown"])
 
     def test_launcher_switches_to_game_mode_and_logs_out_of_gnome(self):
         result = self.run_script(
@@ -93,13 +91,13 @@ class SessionSelect(ScriptCase):
     def test_refused_switch_still_ends_the_session(self):
         # Not opted in: pkexec refuses, busctl preselects the session, and the user lands at the greeter.
         result = self.run_script(
-            "os-session-select", "plasma",
-            XDG_CURRENT_DESKTOP="gamescope", STUB_PKEXEC_RC="127")
+            "os-session-select", "gamescope",
+            XDG_CURRENT_DESKTOP="GNOME", STUB_PKEXEC_RC="127")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [
-            f"pkexec --disable-internal-agent {HELPER} gnome",
-            f"busctl call org.freedesktop.Accounts /org/freedesktop/Accounts/User{os.getuid()} org.freedesktop.Accounts.User SetSession s gnome",
-            "steam -shutdown",
+            f"pkexec --disable-internal-agent {HELPER} gamescope-session-steam",
+            f"busctl call org.freedesktop.Accounts /org/freedesktop/Accounts/User{os.getuid()} org.freedesktop.Accounts.User SetSession s gamescope-session-steam",
+            "gnome-session-quit --logout --no-prompt",
         ])
         self.assertIn("not enabled", result.stderr)
 

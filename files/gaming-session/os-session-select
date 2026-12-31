@@ -41,19 +41,23 @@ if [ "$target" = "$current" ]; then
     exit 0
 fi
 
+# Leaving Gaming Mode on gregOS: greetd/Noctalia Greeter has no passwordless
+# timed login. Ending the Steam client stops gamescope-session-plus and
+# returns to the greeter, which defaults to Umbriel (greeter.toml).
+if [ "$current" = gamescope-session-steam ]; then
+    # gamescope-session-plus ends when its client exits.
+    exec steam -shutdown
+fi
+
 # No polkit agent runs in Gaming Mode, and the action never prompts anyway:
 # it is either allowed by the opt-in rule or refused outright.
 if ! pkexec --disable-internal-agent /usr/libexec/dakota-session-switch "$target"; then
     echo "os-session-select: passwordless switch is not enabled; ending the session" >&2
-    # Still preselect the target session for the GDM greeter. AccountsService
+    # Still preselect the target session for the greeter. AccountsService
     # allows users to update their own session via change-own-user-data.
     busctl call org.freedesktop.Accounts \
         "/org/freedesktop/Accounts/User$(id -u)" \
         org.freedesktop.Accounts.User SetSession s "$target" 2>/dev/null || true
 fi
 
-if [ "$current" = gamescope-session-steam ]; then
-    # gamescope-session-plus ends when its client exits.
-    exec steam -shutdown
-fi
 exec gnome-session-quit --logout --no-prompt

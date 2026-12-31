@@ -69,6 +69,11 @@ link_system greetd.service multi-user.target
 link_system gregos-etc-users-merge.service sysinit.target
 link_system gregos-vconsole-migrate.service sysinit.target
 link_system gregos-umbriel-config-seed.service graphical.target
+if [[ -e "$ROOT/usr/share/wayland-sessions/gamescope-session-steam.desktop" ]]; then
+    link_system gregos-steam-presence-sync.service multi-user.target
+    link_system gregos-steam-presence-sync.path multi-user.target
+    link_system gregos-steam-presence-sync.timer timers.target
+fi
 link_system gregos-gnupg-config-seed.service multi-user.target
 link_system gregos-zswap-setup.service sysinit.target
 link_system gregos-kargs-apply.timer timers.target

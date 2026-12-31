@@ -41,6 +41,14 @@ config:
     # Mode everywhere a user sees it: the login screen, the desktop launcher,
     # and ujust. Fail the build if upstream drops the lines being renamed.
     sed -i -e 's/^Name=.*/Name=Gaming Mode/' \
-           -e 's/^Comment=.*/Comment=Steam Gaming Mode session/' "$desktop"
+           -e 's/^Comment=.*/Comment=Steam Gaming Mode session/' \
+           -e '/^Hidden=/d' -e '/^NoDisplay=/d' "$desktop"
+    printf '%s\n' 'Hidden=true' >> "$desktop"
     grep -qx 'Name=Gaming Mode' "$desktop"
     grep -qx 'Comment=Steam Gaming Mode session' "$desktop"
+    # Steam is not shipped (users install it through Home Manager, Flatpak or
+    # Snap), and the Noctalia greeter does not check TryExec. Keep the shipped
+    # template hidden; gregos-steam-presence-sync writes a visible copy to
+    # /usr/local/share/wayland-sessions only while a Steam install exists, and
+    # the session Exec points at the gaming-mode wrapper that resolves it.
+    grep -qx 'Hidden=true' "$desktop"
