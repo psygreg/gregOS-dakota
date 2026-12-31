@@ -104,7 +104,10 @@ starting BuildStream and the cleanup step removes it after export.
 `/layer/usr/share/gregos/setup-image.sh` before `prepare-image.sh`:
 
 - installs Umbriel/Noctalia dotfiles into `/etc/xdg/umbriel`,
-  `/usr/share/gregos` and `/etc/skel`; `gregos-umbriel-config-seed` seeds
+  `/usr/share/gregos` and `/etc/skel`; `etc/xdg-desktop-portal/umbriel-portals.conf`
+  overrides the backend list so `AppChooser` and `Settings` come from the GNOME
+  portal backend (the FDSDK GTK backend lacks both, which otherwise hides the
+  `OpenURI` and `Settings` portals entirely); `gregos-umbriel-config-seed` seeds
   existing homes and translates existing `~/.config/niri/config.kdl` files
   through `gregos-niri-to-umbriel` so users switching from the previous niri
   image keep their layout, keybinds and rules

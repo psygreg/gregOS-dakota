@@ -135,6 +135,33 @@ class DesktopDefaultsTests(unittest.TestCase):
                 self.assertIn(f"%{{sysconfdir}}/dconf/db/distro.d/{keyfile.name}", custom_command)
 
 
+class UmbrielPortalConfigTests(unittest.TestCase):
+    PORTALS = ROOT / "files/gregos-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf"
+    MIMEAPPS = ROOT / "files/gregos-overlay/root/etc/xdg/mimeapps.list"
+
+    def test_portals_config_provides_appchooser_and_settings(self) -> None:
+        text = self.PORTALS.read_text()
+        self.assertIn("default=umbriel;gtk", text)
+        self.assertIn("org.freedesktop.impl.portal.FileChooser=luciole;gtk", text)
+        # Without an AppChooser backend xdg-desktop-portal omits OpenURI, so
+        # xdg-open and browser links from Flatpak apps fail.
+        self.assertIn("org.freedesktop.impl.portal.AppChooser=gnome", text)
+        self.assertIn("org.freedesktop.impl.portal.Settings=gnome", text)
+        self.assertIn("org.freedesktop.impl.portal.Secret=oo7-portal", text)
+
+    def test_default_browser_is_helium(self) -> None:
+        mimeapps = self.MIMEAPPS.read_text()
+        for handler in (
+            "text/html",
+            "x-scheme-handler/http",
+            "x-scheme-handler/https",
+        ):
+            self.assertRegex(
+                mimeapps,
+                rf"(?m)^{handler}=net\.imput\.helium\.desktop;?$",
+            )
+
+
 class LocalBinDefaultsTests(unittest.TestCase):
     """Regression coverage for #2005: local bin paths exist on fresh installs."""
 

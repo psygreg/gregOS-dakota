@@ -51,6 +51,8 @@ REQUIRED_PATHS = (
     "files/gregos-overlay/root/usr/share/gregos/umbriel/defaults/config.toml",
     "files/gregos-overlay/root/usr/share/dbus-1/services/org.gnome.Console.service",
     "files/gregos-overlay/root/usr/lib/udev/rules.d/60-gregos-drm-permissions.rules",
+    "files/gregos-overlay/root/etc/xdg/mimeapps.list",
+    "files/gregos-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf",
     "files/gregos-overlay/root/usr/share/gregos/setup-image.sh",
     "files/gregos-overlay/root/usr/lib/systemd/system/nix.mount",
     "files/gregos-overlay/root/usr/share/gregos/home-manager/home.nix",
@@ -133,6 +135,11 @@ REQUIRED_TEXT = {
     ),
     "elements/bluefin/shell-extensions/custom-command-menu.bst": (
         "xdg-terminal-exec (BlackBox in dakota)",
+    ),
+    "files/gregos-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf": (
+        "default=umbriel;gtk",
+        "org.freedesktop.impl.portal.AppChooser=gnome",
+        "org.freedesktop.impl.portal.Settings=gnome",
     ),
 }
 
