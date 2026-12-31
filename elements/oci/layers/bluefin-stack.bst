@@ -57,7 +57,7 @@ public:
       - python3 /usr/lib/dakota-build/var_tmpfiles.py --root / --output /usr/lib/tmpfiles.d/zz-dakota-var.conf
 
       # Remove link paths first: ln -s nests inside an existing directory.
-      - rm -rfv /home /root /opt /mnt /srv /var /ostree /usr/local
+      - rm -rfv /home /root /opt /mnt /srv /media /var /ostree /usr/local
       # Mount points for bind mounts
       - mkdir /home /root
       - mkdir -p /var/home /var/roothome /var/opt /var/mnt /var/srv /var/tmp
@@ -67,5 +67,9 @@ public:
       - ln -sT var/mnt /mnt
       - ln -sT var/srv /srv
       - ln -sT ../var/usrlocal /usr/local
+      # /media -> run/media (like Fedora Atomic) so fstab/udisks mount points
+      # under /media resolve into writable tmpfs; root is read-only, and a
+      # /media directory could not hold runtime-created mount points.
+      - ln -sT run/media /media
 
       - touch /etc/machine-id

@@ -120,6 +120,10 @@ starting BuildStream and the cleanup step removes it after export.
   Fedora-built payload binaries
 - `bluefin/deps.bst` stages `freedesktop-sdk.bst:components/python3-requests.bst`
   so LinuxToys imports `requests` with the image's `/usr/bin/python3`
+- `/media` is a relative symlink to `/run/media` (Fedora Atomic's layout) because
+  the composefs root is read-only: `fstab`/udisks mount points under `/media`
+  resolve into the writable tmpfs that bootc's `10-bootc.conf` tmpfiles rule
+  recreates each boot (`/run/media` itself is not image content)
 - `bluefin-var-home-compat-links.service` mirrors top-level `/home` entries as
   `/var/home/<name>` symlinks when `/home` is an independent filesystem, so
   legacy `/var/home` paths from Fedora Atomic installs keep resolving without

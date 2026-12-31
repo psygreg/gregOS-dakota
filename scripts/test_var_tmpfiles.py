@@ -353,8 +353,9 @@ class VarTmpfilesTests(unittest.TestCase):
 
         self.assertIn("oci/var-tmpfiles-tool.bst", stack)
         gen_idx = stack.index("var_tmpfiles.py --root / --output /usr/lib/tmpfiles.d/zz-dakota-var.conf")
-        rm_idx = stack.index("rm -rfv /home /root /opt /mnt /srv /var /ostree /usr/local")
+        rm_idx = stack.index("rm -rfv /home /root /opt /mnt /srv /media /var /ostree /usr/local")
         self.assertLess(gen_idx, rm_idx)
+        self.assertIn("ln -sT run/media /media", stack)
         self.assertIn("devel:", tool)
         self.assertIn("/usr/lib/dakota-build", tool)
 
