@@ -114,6 +114,8 @@ TRACKED = [
     ("bluefin/system-config-printer.bst", "system-config-printer", ""),
     ("bluefin/nicstat.bst", "nicstat", ""),
     ("bluefin/rpcbind.bst", "rpcbind", ""),
+    ("bluefin/talloc.bst", "talloc", ""),
+    ("bluefin/cifs-utils.bst", "cifs-utils", ""),
     ("plugins/buildstream-plugins.bst", "buildstream-plugins",
      "review: plugin junction bump"),
 ]

@@ -47,6 +47,9 @@ REQUIRED_PATHS = (
     "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.service",
     "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.path",
     "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.timer",
+    "files/gregos-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-gregos-automount-retry.conf",
+    "elements/bluefin/cifs-utils.bst",
+    "elements/bluefin/talloc.bst",
     "files/gregos-overlay/root/usr/share/gregos/dotfiles/umbriel/config.toml",
     "files/gregos-overlay/root/usr/share/gregos/umbriel/defaults/config.toml",
     "files/gregos-overlay/root/usr/share/dbus-1/services/org.gnome.Console.service",
@@ -74,6 +77,7 @@ REQUIRED_TEXT = {
         "freedesktop-sdk.bst:components/noto-fonts.bst",
         "freedesktop-sdk.bst:components/python3-requests.bst",
         "bluefin/uupd.bst",
+        "bluefin/cifs-utils.bst",
         "gnome-build-meta.bst:core-deps/system-config-printer.bst",
     ),
     "elements/gaming/host-platform.bst": (
@@ -140,6 +144,14 @@ REQUIRED_TEXT = {
         "default=umbriel;gtk",
         "org.freedesktop.impl.portal.AppChooser=gnome",
         "org.freedesktop.impl.portal.Settings=gnome",
+    ),
+    "elements/bluefin/cifs-utils.bst": (
+        "project-id: 287",
+        "bluefin/talloc.bst",
+        "cifs.spnego.conf",
+    ),
+    "files/gregos-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-gregos-automount-retry.conf": (
+        "StartLimitIntervalSec=0",
     ),
 }
 

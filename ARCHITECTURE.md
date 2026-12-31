@@ -136,7 +136,13 @@ starting BuildStream and the cleanup step removes it after export.
 - `/media` is a relative symlink to `/run/media` (Fedora Atomic's layout) because
   the composefs root is read-only: `fstab`/udisks mount points under `/media`
   resolve into the writable tmpfs that bootc's `10-bootc.conf` tmpfiles rule
-  recreates each boot (`/run/media` itself is not image content)
+  recreates each boot (`/run/media` itself is not image content). SMB/CIFS
+  mounts get `mount.cifs`, `cifs.upcall` and the `request-key.d` rule from
+  `bluefin/cifs-utils.bst` (with `bluefin/talloc.bst`), because util-linux
+  delegates `cifs` mounts to `mount.cifs`; `run-media-.mount.d` disables the
+  mount-unit start limit so an automount that fails while Tailscale/network is
+  still coming up retries on the next open instead of staying failed for the
+  rest of the boot
 - `bluefin-var-home-compat-links.service` mirrors top-level `/home` entries as
   `/var/home/<name>` symlinks when `/home` is an independent filesystem, so
   legacy `/var/home` paths from Fedora Atomic installs keep resolving without

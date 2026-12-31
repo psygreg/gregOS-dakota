@@ -75,6 +75,7 @@ depends:
   - bluefin/vte.bst
   - bluefin/network.bst
   - bluefin/nfs-utils.bst
+  - bluefin/cifs-utils.bst
   - bluefin/networkmanager-polkit.bst
   # GVfs already supplies AFC/MTP backends; AFC also needs the USB daemon.
   - bluefin/usbmuxd.bst
