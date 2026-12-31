@@ -11,12 +11,16 @@ die() { echo "gregos-setup: $*" >&2; exit 1; }
 
 [[ -d "$ROOT/etc" ]] || die "missing root at $ROOT"
 
-# --- niri + Noctalia configuration -----------------------------------------
-install -d "$ROOT/etc/niri" "$ROOT/usr/share/gregos/niri" \
+# --- Umbriel + Noctalia configuration --------------------------------------
+install -d "$ROOT/etc/xdg/umbriel" "$ROOT/usr/share/gregos/umbriel" \
     "$ROOT/usr/share/gregos/noctalia" \
-    "$ROOT/etc/skel/.config/niri" "$ROOT/etc/skel/.config/noctalia"
-cp -a "$ROOT/usr/share/gregos/dotfiles/niri/." "$ROOT/etc/niri/"
-cp -a "$ROOT/usr/share/gregos/dotfiles/niri/." "$ROOT/usr/share/gregos/niri/"
+    "$ROOT/etc/skel/.config/umbriel" "$ROOT/etc/skel/.config/noctalia"
+install -m 0644 "$ROOT/usr/share/gregos/dotfiles/umbriel/config.toml" \
+    "$ROOT/etc/xdg/umbriel/config.toml"
+install -m 0644 "$ROOT/usr/share/gregos/dotfiles/umbriel/config.toml" \
+    "$ROOT/usr/share/gregos/umbriel/config.toml"
+install -m 0644 "$ROOT/usr/share/gregos/dotfiles/umbriel/noctalia.toml" \
+    "$ROOT/usr/share/gregos/umbriel/noctalia.toml"
 cp -a "$ROOT/usr/share/gregos/dotfiles/noctalia/." "$ROOT/usr/share/gregos/noctalia/"
 install -d "$ROOT/usr/share/gregos/gnupg"
 install -m 0644 "$ROOT/usr/share/gregos/dotfiles/gnupg/common.conf" \
@@ -24,10 +28,10 @@ install -m 0644 "$ROOT/usr/share/gregos/dotfiles/gnupg/common.conf" \
 install -d -m 0700 "$ROOT/etc/skel/.gnupg"
 install -m 0644 "$ROOT/usr/share/gregos/dotfiles/gnupg/common.conf" \
     "$ROOT/etc/skel/.gnupg/common.conf"
-install -m 0644 "$ROOT/usr/share/niri/defaults/config.kdl" \
-    "$ROOT/etc/skel/.config/niri/config.kdl"
-install -m 0644 "$ROOT/usr/share/gregos/dotfiles/niri/noctalia.kdl" \
-    "$ROOT/etc/skel/.config/niri/noctalia.kdl"
+install -m 0644 "$ROOT/usr/share/gregos/umbriel/defaults/config.toml" \
+    "$ROOT/etc/skel/.config/umbriel/config.toml"
+install -m 0644 "$ROOT/usr/share/gregos/dotfiles/umbriel/noctalia.toml" \
+    "$ROOT/etc/skel/.config/umbriel/noctalia.toml"
 cp -a "$ROOT/usr/share/gregos/dotfiles/noctalia/." \
     "$ROOT/etc/skel/.config/noctalia/"
 
@@ -64,7 +68,7 @@ rm -f "$ROOT/etc/systemd/system/graphical.target.wants/gdm.service" \
 link_system greetd.service multi-user.target
 link_system gregos-etc-users-merge.service sysinit.target
 link_system gregos-vconsole-migrate.service sysinit.target
-link_system gregos-niri-config-seed.service graphical.target
+link_system gregos-umbriel-config-seed.service graphical.target
 link_system gregos-gnupg-config-seed.service multi-user.target
 link_system gregos-zswap-setup.service sysinit.target
 link_system gregos-kargs-apply.timer timers.target
@@ -94,8 +98,8 @@ if [[ "$VARIANT" == server* ]]; then
 fi
 
 link_user gregos-trash-cleanup.timer timers.target
-link_user gregos-clamshell.service default.target
-# oo7 is the Secret Service provider on Dakota; niri does not go through
+link_user gregos-clamshell.service umbriel-session.target
+# oo7 is the Secret Service provider on Dakota; Umbriel does not go through
 # gnome-session.target, so start the daemon with the user manager.
 link_user oo7-daemon.service default.target
 

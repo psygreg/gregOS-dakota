@@ -80,11 +80,11 @@ Dakota base has no RPM/dnf, `scripts/build-userspace-payload.sh` assembles the
 gregOS-specific userspace in a throwaway latest-stable Fedora container
 (`fedora:latest`, refreshed with `podman pull` on every run):
 
-- niri (COPR), Noctalia + Noctalia Greeter (Fedora/Terra), greetd,
-  xwayland-satellite with xorg-x11-server-Xwayland, blackbox-terminal
+- umbriel (Terra) with xdg-desktop-portal-umbriel, Noctalia + Noctalia Greeter
+  (Fedora/Terra), greetd, xorg-x11-server-Xwayland, blackbox-terminal
 - snapd, squashfuse, busybox, Nix 2.35
-- LinuxToys RPM, niri-resume, latencydevil, JetBrainsMono Nerd Font, starship
-- sloth-bash defaults and NiriMod (pure Python GTK4/libadwaita)
+- LinuxToys RPM, umbriel-resume, latencydevil, JetBrainsMono Nerd Font, starship
+- sloth-bash defaults and Umbriel-Settings (extracted AppImage)
 - private ELF closure at `/usr/lib/gregos/fedora/lib` with patched RPATH,
   excluding glibc, the graphics stack, PAM and systemd/udev so the applications
   use Dakota's running GPU/PAM/session stack
@@ -98,8 +98,11 @@ starting BuildStream and the cleanup step removes it after export.
 `bluefin-base.bst` and `bluefin-nvidia-base.bst` run
 `/layer/usr/share/gregos/setup-image.sh` before `prepare-image.sh`:
 
-- installs niri/Noctalia dotfiles into `/etc`, `/usr/share/gregos` and
-  `/etc/skel`
+- installs Umbriel/Noctalia dotfiles into `/etc/xdg/umbriel`,
+  `/usr/share/gregos` and `/etc/skel`; `gregos-umbriel-config-seed` seeds
+  existing homes and translates existing `~/.config/niri/config.kdl` files
+  through `gregos-niri-to-umbriel` so users switching from the previous niri
+  image keep their layout, keybinds and rules
 - installs password-only `greetd` and `login` PAM stacks with `pam_oo7`
 - enables gregOS/Nix/Snap/greetd/oo7 units via image-owned `/etc` symlinks;
   `gregos-etc-users-merge.service` appends service accounts missing from

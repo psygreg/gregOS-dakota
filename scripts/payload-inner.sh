@@ -63,48 +63,36 @@ fetch_cached_url() {
 
 echo "== installing Fedora ${FEDORA_RELEASE} packages =="
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
-    greetd noctalia xwayland-satellite xorg-x11-server-Xwayland snapd squashfuse busybox \
+    greetd noctalia xorg-x11-server-Xwayland snapd squashfuse busybox \
     nix nix-daemon nix-legacy patchelf binutils jq curl tar zstd xz \
     cpio rpm2cpio adw-gtk3-theme blackbox-terminal
 
-# niri: upstream maintainer COPR (Fedora 26.04 lacks the Smithay damage fix).
-# Do not pull niri's weak desktop recommendations (waybar/mako/sway*/fuzzel/
-# alacritty/gnome-keyring/xdg-desktop-portal-gnome); Noctalia provides the
-# shell and Dakota already ships the XDG portal/oo7/secret-service stack.
-dnf5 install -y --refresh --setopt=install_weak_deps=False \
-    --repofrompath="gregos-niri-git,https://download.copr.fedorainfracloud.org/results/yalter/niri-git/fedora-${FEDORA_RELEASE}-x86_64/" \
-    --setopt='gregos-niri-git.gpgkey=https://download.copr.fedorainfracloud.org/results/yalter/niri-git/pubkey.gpg' \
-    --setopt='gregos-niri-git.repo_gpgcheck=0' \
-    --setopt='gregos-niri-git.skip_if_unavailable=false' \
-    --setopt='gregos-niri-git.priority=1' \
-    niri
-if [[ "$(rpm -q --qf '%{VERSION}' niri)" == "26.04" ]]; then
-    echo "FATAL: niri 26.04 lacks the Smithay SHM damage clamp fix" >&2
-    exit 1
-fi
-
-# noctalia-greeter is in Terra; use a transient repo (do not modify image repos).
+# noctalia-greeter and Umbriel are in Terra; use a transient repo (do not
+# modify image repos). Umbriel's XDG desktop portal backend ships alongside it
+# for screenshots, screen sharing, input capture and global shortcuts.
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
     --repofrompath="terra,https://repos.fyralabs.com/terra${FEDORA_RELEASE}" \
     --setopt='terra.gpgcheck=0' \
     --setopt='terra.repo_gpgcheck=0' \
     --setopt='terra.skip_if_unavailable=false' \
     --enable-repo=terra \
-    noctalia-greeter
+    noctalia-greeter umbriel xdg-desktop-portal-umbriel
 
 PKGS=(
-    greetd noctalia noctalia-greeter xwayland-satellite xorg-x11-server-Xwayland niri
+    greetd noctalia noctalia-greeter umbriel xdg-desktop-portal-umbriel \
+    xorg-x11-server-Xwayland
     snapd squashfuse busybox nix nix-core nix-daemon nix-legacy nix-system
     adw-gtk3-theme blackbox-terminal
 )
-# Include packages owning the binaries we rely on (niri libs, nix libs, etc.).
-for p in /usr/bin/niri /usr/bin/niri-session /usr/bin/noctalia \
+# Include packages owning the binaries we rely on (Umbriel libs, nix libs, etc.).
+for p in /usr/bin/umbriel /usr/bin/start-umbriel /usr/bin/noctalia \
          /usr/bin/noctalia-greeter /usr/bin/noctalia-greeter-compositor \
-         /usr/bin/noctalia-greeter-session /usr/bin/xwayland-satellite \
+         /usr/bin/noctalia-greeter-session \
          /usr/bin/Xwayland \
          /usr/bin/greetd /usr/bin/snap /usr/libexec/snapd/snapd \
          /usr/libexec/snapd/snap-confine /usr/bin/nix /usr/bin/nix-daemon \
-         /usr/bin/nix-store /usr/bin/blackbox-terminal; do
+         /usr/bin/nix-store /usr/bin/blackbox-terminal \
+         /usr/libexec/xdg-desktop-portal-umbriel; do
     if [[ -e "$p" ]]; then
         pkg="$(rpm -qf --qf '%{NAME}\n' "$p" 2>/dev/null | head -n1 || true)"
         [[ -n "$pkg" ]] && PKGS+=("$pkg")
@@ -172,11 +160,11 @@ rm -rf "$LTCACHE/lt-root" && mkdir -p "$LTCACHE/lt-root"
 (cd "$LTCACHE/lt-root" && rpm2cpio "$LTCACHE/linuxtoys.rpm" | cpio -idmu --quiet)
 cp -a "$LTCACHE/lt-root/usr/." "$OUT/usr/"
 
-# niri-resume
-nr_url="$(gh_latest psygreg/niri-resume | jq -r '.assets[] | select(.name == "niri-resume") | .browser_download_url' | head -n1)"
-[[ -n "$nr_url" ]] || { echo "FATAL: niri-resume asset missing" >&2; exit 1; }
-fetch_cached_url "$nr_url" "$OUT/usr/bin/niri-resume"
-chmod 0755 "$OUT/usr/bin/niri-resume"
+# umbriel-resume
+ur_url="$(gh_latest psygreg/umbriel-resume | jq -r '.assets[] | select(.name == "umbriel-resume") | .browser_download_url' | head -n1)"
+[[ -n "$ur_url" ]] || { echo "FATAL: umbriel-resume asset missing" >&2; exit 1; }
+fetch_cached_url "$ur_url" "$OUT/usr/bin/umbriel-resume"
+chmod 0755 "$OUT/usr/bin/umbriel-resume"
 
 # latencydevil
 ld_url="$(gh_latest psygreg/latencydevil | jq -r '.assets[] | select(.name == "latencydevil") | .browser_download_url' | head -n1)"
@@ -213,21 +201,24 @@ done
 fetch_cached_url "https://raw.githubusercontent.com/psygreg/sloth-bash/${sloth_ref}/starship.toml" \
     "$OUT/usr/share/gregos/skel/starship.toml"
 
-# NiriMod (pure Python GTK4/libadwaita; replaces the Nix-installed copy)
-echo "== fetching NiriMod =="
-nm_sha="$(gh_main_sha srinivasr/nirimod || true)"
-nm_ref="${nm_sha:-main}"
-rm -rf "$LTCACHE/nirimod" && mkdir -p "$LTCACHE/nirimod"
-nm_tar="$(cached_url_path "https://github.com/srinivasr/nirimod/archive/${nm_ref}.tar.gz")"
-tar -xz -C "$LTCACHE/nirimod" -f "$nm_tar"
-NM_SRC="$(find "$LTCACHE/nirimod" -maxdepth 1 -mindepth 1 -type d | head -n1)"
-install -d "$OUT/usr/lib/gregos/nirimod-src"
-cp -a "$NM_SRC/nirimod" "$OUT/usr/lib/gregos/nirimod-src/"
-cat > "$OUT/usr/bin/nirimod" <<'EOF'
+# Umbriel-Settings (AppImage extracted at build time; it bundles Python and Qt
+# so it does not depend on Dakota's Python or Qt ABI)
+echo "== fetching Umbriel-Settings =="
+us_url="$(gh_latest 0rz0rz0rz/Umbriel-Settings | jq -r '.assets[] | select(.name | test("^Umbriel-Settings-.*-x86_64\\.AppImage$")) | .browser_download_url' | head -n1)"
+[[ -n "$us_url" ]] || { echo "FATAL: Umbriel-Settings AppImage missing" >&2; exit 1; }
+us_appimage="$(cached_url_path "$us_url")"
+rm -rf "$LTCACHE/umbriel-settings" && mkdir -p "$LTCACHE/umbriel-settings"
+install -m 0755 "$us_appimage" "$LTCACHE/umbriel-settings/Umbriel-Settings.AppImage"
+(cd "$LTCACHE/umbriel-settings" && ./Umbriel-Settings.AppImage --appimage-extract >/dev/null)
+[[ -d "$LTCACHE/umbriel-settings/squashfs-root" ]] \
+    || { echo "FATAL: Umbriel-Settings AppImage extraction failed" >&2; exit 1; }
+install -d "$OUT/usr/lib/gregos/umbriel-settings"
+cp -a "$LTCACHE/umbriel-settings/squashfs-root/." "$OUT/usr/lib/gregos/umbriel-settings/"
+cat > "$OUT/usr/bin/umbriel-settings" <<'EOF'
 #!/bin/sh
-PYTHONPATH=/usr/lib/gregos/nirimod-src exec python3 -m nirimod "$@"
+exec /usr/lib/gregos/umbriel-settings/AppRun "$@"
 EOF
-chmod 0755 "$OUT/usr/bin/nirimod"
+chmod 0755 "$OUT/usr/bin/umbriel-settings"
 
 # Prune superseded downloaded assets only after every fetch in this run has
 # succeeded. The active list is written by cached_url_path above.
@@ -289,8 +280,10 @@ add_lib() {
     done < <(ldd "$src" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//) {print $i; break}}')
 }
 
-# First collect the closure of every ELF in the payload.
-mapfile -t ELFS < <(find "$OUT/usr" -type f -exec sh -c '
+# First collect the closure of every ELF in the payload. The extracted
+# Umbriel-Settings AppImage is self-contained (bundled Python, Qt, WebEngine),
+# so leave its tree untouched by the Fedora library closure patcher.
+mapfile -t ELFS < <(find "$OUT/usr" -path "$OUT/usr/lib/gregos/umbriel-settings" -prune -o -type f -exec sh -c '
     for f do
         [ "$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d " \n")" = "7f454c46" ] && printf "%s\n" "$f"
     done' sh {} +)
@@ -315,10 +308,11 @@ for f in "${ELFS[@]}"; do patch_elf "$f"; done
 while IFS= read -r -d '' f; do patch_elf "$f"; done < <(find "$LIBDIR" -type f -print0)
 
 # Sanity: required entrypoints must exist.
-for req in /usr/bin/niri /usr/bin/noctalia /usr/bin/noctalia-greeter \
+for req in /usr/bin/umbriel /usr/bin/start-umbriel /usr/libexec/xdg-desktop-portal-umbriel \
+           /usr/bin/noctalia /usr/bin/noctalia-greeter \
            /usr/bin/Xwayland /usr/bin/greetd /usr/bin/snap /usr/bin/nix \
-           /usr/bin/nix-daemon /usr/bin/linuxtoys /usr/bin/niri-resume \
-           /usr/bin/latencydevil /usr/bin/starship /usr/bin/nirimod; do
+           /usr/bin/nix-daemon /usr/bin/linuxtoys /usr/bin/umbriel-resume \
+           /usr/bin/latencydevil /usr/bin/starship /usr/bin/umbriel-settings; do
     [[ -x "$OUT$req" ]] || { echo "FATAL: missing payload file $req" >&2; exit 1; }
 done
 [[ -s "$LIBDIR/libs.placeholder" ]] 2>/dev/null || true

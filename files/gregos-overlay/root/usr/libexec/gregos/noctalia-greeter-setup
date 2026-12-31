@@ -32,7 +32,7 @@ if ! account_record="$(getent passwd "${greeter_user}")"; then
 fi
 
 # --- 1. Device group membership ---------------------------------------------
-# systemd-sysusers applies the "m" lines from gregos-niri.conf on first boot.
+# systemd-sysusers applies the "m" lines from gregos-greeter.conf on first boot.
 # On a rebase where the account already existed, sysusers does not re-add
 # memberships, so verify and repair through usermod. usermod writes local
 # supplementary groups into /etc/group; the group *names* resolve fine through

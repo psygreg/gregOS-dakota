@@ -1,0 +1,4 @@
+# Keep Umbriel's per-user entry point small and stable. The image-managed
+# configuration lives under /etc/xdg/umbriel and remains the system default.
+[include]
+files = ["/etc/xdg/umbriel/config.toml"]

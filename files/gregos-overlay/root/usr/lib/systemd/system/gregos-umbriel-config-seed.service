@@ -1,13 +1,13 @@
 [Unit]
-Description=Seed gregOS user configuration (niri, Noctalia)
+Description=Seed gregOS user configuration (Umbriel, Noctalia)
 Documentation=https://github.com/psygreg/gregOS
-ConditionPathExists=/usr/share/gregos/niri/config.kdl
+ConditionPathExists=/usr/share/gregos/umbriel/config.toml
 After=local-fs.target
 Before=display-manager.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash /usr/libexec/gregos/niri-config-seed
+ExecStart=/bin/bash /usr/libexec/gregos/umbriel-config-seed
 RemainAfterExit=yes
 
 [Install]

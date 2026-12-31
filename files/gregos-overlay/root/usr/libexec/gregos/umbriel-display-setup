@@ -1,0 +1,290 @@
+#!/usr/bin/python3
+# Runs at Umbriel session start and keeps watching for display changes while
+# the session lasts. Detects the outputs Umbriel drives and writes
+# ~/.config/umbriel/gregos-display.toml: each output at its native resolution
+# with its highest refresh rate, with direct scanout disabled so fullscreen
+# games are not capped to the display refresh rate. The file is rewritten (and
+# Umbriel reloads it) only when its content changes. Outputs already declared
+# in the user's own Umbriel config are left alone.
+#
+# Umbriel's IPC event stream is not needed here; the output list is polled. A
+# change in the attached outputs or their available modes triggers a rewrite;
+# temporary output-disable actions used by clamshell mode and a temporary mode
+# change do not.
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+from typing import Any
+
+GENERATED = "gregos-display.toml"
+POLL_SECONDS = 5.0
+OUTPUT_RETRIES = 20
+RETRY_SECONDS = 1.0
+DRM_CLASS = Path("/sys/class/drm")
+NON_DISPLAY_CONNECTOR_PREFIXES = ("Writeback", "Virtual")
+
+
+class UmbrielUnavailable(RuntimeError):
+    pass
+
+
+def umbriel_outputs(attempts: int = OUTPUT_RETRIES) -> list[dict[str, Any]]:
+    for attempt in range(attempts):
+        try:
+            result = subprocess.run(
+                ["umbriel", "outputs", "--json"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            result = None
+        if result is not None and result.returncode == 0:
+            try:
+                data = json.loads(result.stdout)
+                if isinstance(data, list):
+                    return data
+            except json.JSONDecodeError:
+                pass
+        if attempt + 1 < attempts:
+            time.sleep(RETRY_SECONDS)
+    raise UmbrielUnavailable("Umbriel IPC is not available")
+
+
+def native_best_mode(output: dict[str, Any]) -> dict[str, Any] | None:
+    modes = output.get("modes") or []
+    modes = [
+        mode
+        for mode in modes
+        if isinstance(mode, dict)
+        and isinstance(mode.get("width"), (int, float))
+        and isinstance(mode.get("height"), (int, float))
+    ]
+    if not modes:
+        return None
+    preferred = next((m for m in modes if m.get("preferred")), None)
+    if preferred is None:
+        preferred = max(modes, key=lambda m: m["width"] * m["height"])
+    native = [
+        m
+        for m in modes
+        if (m["width"], m["height"]) == (preferred["width"], preferred["height"])
+    ]
+    return max(native, key=lambda m: m.get("refresh_mhz", 0))
+
+
+def format_mode(mode: dict[str, Any]) -> str:
+    width = int(mode["width"])
+    height = int(mode["height"])
+    refresh_mhz = float(mode.get("refresh_mhz", 0))
+    if refresh_mhz >= 1000 and refresh_mhz % 1000 == 0:
+        refresh = str(int(refresh_mhz // 1000))
+    else:
+        refresh = f"{refresh_mhz / 1000:.3f}".rstrip("0").rstrip(".")
+    return f"{width}x{height}@{refresh}"
+
+
+def output_modes(outputs: list[dict[str, Any]]) -> dict[str, str]:
+    modes: dict[str, str] = {}
+    for output in outputs:
+        if not isinstance(output, dict):
+            continue
+        name = output.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        mode = native_best_mode(output)
+        if mode is not None:
+            modes[name] = format_mode(mode)
+    return modes
+
+
+def _expand_include(raw: str, base_dir: Path) -> Path:
+    expanded = os.path.expandvars(os.path.expanduser(raw))
+    path = Path(expanded)
+    if not path.is_absolute():
+        path = (base_dir / path).resolve()
+    return path
+
+
+def declared_outputs(config_dir: Path) -> set[str]:
+    """Output connectors/monitor names declared in the user's TOML config."""
+    names: set[str] = set()
+    seen: set[Path] = set()
+
+    def visit(path: Path) -> None:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return
+        if resolved in seen or not resolved.is_file():
+            return
+        seen.add(resolved)
+        try:
+            data = tomllib.loads(resolved.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            return
+        if not isinstance(data, dict):
+            return
+        output_table = data.get("output")
+        if isinstance(output_table, dict):
+            names.update(str(key) for key in output_table)
+        include_section = data.get("include")
+        if isinstance(include_section, dict):
+            for section in (include_section, include_section.get("optional")):
+                if not isinstance(section, dict):
+                    continue
+                files = section.get("files")
+                if isinstance(files, list):
+                    for entry in files:
+                        if isinstance(entry, str):
+                            visit(_expand_include(entry, resolved.parent))
+
+    main_config = config_dir / "config.toml"
+    if main_config.is_file():
+        visit(main_config)
+    for path in sorted(config_dir.glob("*.toml")):
+        if path.name == GENERATED:
+            continue
+        visit(path)
+    return names
+
+
+def connected_connectors() -> set[str]:
+    connected: set[str] = set()
+    if not DRM_CLASS.is_dir():
+        return connected
+    for path in DRM_CLASS.glob("card[0-9]*-*"):
+        name = path.name.split("-", 1)[1]
+        if name.startswith(NON_DISPLAY_CONNECTOR_PREFIXES):
+            continue
+        try:
+            status = (path / "status").read_text().strip()
+        except OSError:
+            continue
+        if status == "connected":
+            connected.add(name)
+    return connected
+
+
+def render(modes: dict[str, str], declared: set[str]) -> str:
+    lines = [
+        "# Generated by gregos-umbriel-display-setup at session start and on display changes;",
+        "# changes are overwritten.",
+        "# Direct scanout is disabled so fullscreen games are not capped to the",
+        "# display refresh rate (matching the previous niri configuration).",
+        "# Override an output by declaring its [output.NAME] section in config.toml.",
+        "",
+    ]
+    for name in sorted(modes):
+        if name in declared:
+            continue
+        lines += [
+            f"[output.{json.dumps(name)}]",
+            f'mode = "{modes[name]}"',
+            "direct_scanout = false",
+            "",
+        ]
+    return "\n".join(lines)
+
+
+def write_generated(
+    config_dir: Path,
+    modes: dict[str, str],
+    declared: set[str] | None = None,
+) -> bool:
+    if declared is None:
+        declared = declared_outputs(config_dir)
+    content = render(modes, declared)
+    config_dir.mkdir(parents=True, exist_ok=True)
+    target = config_dir / GENERATED
+    try:
+        if target.read_text() == content:
+            return False
+    except OSError:
+        pass
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(content, encoding="utf-8")
+    os.replace(temporary, target)
+    return True
+
+
+def parse_existing_modes(path: Path) -> dict[str, str]:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return {}
+    output_table = data.get("output", {})
+    if not isinstance(output_table, dict):
+        return {}
+    modes: dict[str, str] = {}
+    for name, table in output_table.items():
+        if isinstance(table, dict) and isinstance(table.get("mode"), str):
+            modes[str(name)] = table["mode"]
+    return modes
+
+
+def prepare(config_dir: Path) -> bool:
+    existing = parse_existing_modes(config_dir / GENERATED)
+    connected = connected_connectors()
+    if connected:
+        modes = {name: mode for name, mode in existing.items() if name in connected}
+    else:
+        modes = existing
+    return write_generated(config_dir, modes, declared_outputs(config_dir))
+
+
+def watch(config_dir: Path, poll_seconds: float = POLL_SECONDS) -> None:
+    last_state = None
+    initial = True
+    while True:
+        try:
+            outputs = umbriel_outputs(OUTPUT_RETRIES if initial else 1)
+        except UmbrielUnavailable:
+            if initial:
+                raise
+            last_state = None
+            time.sleep(poll_seconds)
+            continue
+
+        initial = False
+        declared = declared_outputs(config_dir)
+        modes = output_modes(outputs)
+        state = (tuple(sorted(modes.items())), tuple(sorted(declared)))
+        if state != last_state:
+            write_generated(config_dir, modes, declared)
+            last_state = state
+        time.sleep(poll_seconds)
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    config_dir = Path(os.environ["HOME"]) / ".config" / "umbriel"
+
+    if args == ["--prepare"]:
+        config_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            prepare(config_dir)
+        except OSError as error:
+            print(f"gregos-umbriel-display-setup: {error}", file=sys.stderr)
+            sys.exit(1)
+        return
+
+    if args:
+        print("usage: gregos-umbriel-display-setup [--prepare]", file=sys.stderr)
+        sys.exit(2)
+
+    config_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        watch(config_dir)
+    except UmbrielUnavailable as error:
+        sys.exit(f"gregos-umbriel-display-setup: {error}")
+
+
+if __name__ == "__main__":
+    main()

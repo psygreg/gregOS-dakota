@@ -142,7 +142,7 @@ config:
           Labels:
             'com.github.containers.toolbox': 'true'
             'org.opencontainers.image.title': 'gregOS Dakota NVIDIA'
-            'org.opencontainers.image.description': 'A custom niri + Noctalia desktop image built on Bluefin Dakota with NVIDIA proprietary driver'
+            'org.opencontainers.image.description': 'A custom Umbriel + Noctalia desktop image built on Bluefin Dakota with NVIDIA proprietary driver'
             'org.opencontainers.image.vendor': 'psygreg'
             'org.opencontainers.image.licenses': 'Apache-2.0 AND LicenseRef-NVIDIA-SLA'
             'org.opencontainers.image.url': 'https://github.com/psygreg/gregOS-dakota'

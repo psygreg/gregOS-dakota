@@ -1,9 +1,9 @@
 #!/usr/bin/python3
 # gregOS laptop lid policy and clamshell mode.
 #
-# Runs as a systemd user service inside the niri session
-# (system_files/usr/lib/systemd/user/gregos-clamshell.service), started by the
-# shipped niri.service drop-in. The unit wraps Type=notify around
+# Runs as a systemd user service inside the Umbriel session
+# (usr/lib/systemd/user/gregos-clamshell.service), started by the shipped
+# umbriel.service drop-in. The unit wraps Type=notify around
 # "systemd-inhibit --what=handle-lid-switch --mode=block". systemd-inhibit strips
 # NOTIFY_SOCKET from its child environment, so the unit passes
 # --notify-socket %t/systemd/notify explicitly and this daemon signals READY=1
@@ -20,7 +20,7 @@
 #                                          available, otherwise suspend to the
 #                                          deepest state the platform offers.
 #   battery <= 5% on battery (awake)      save the session through
-#                                          "niri-resume save-shutdown" and
+#                                          "umbriel-resume save-shutdown" and
 #                                          power off. This covers a lid close
 #                                          at that level too. UPower has a 3%
 #                                          system-level fallback when no
@@ -43,11 +43,11 @@
 # unplugging a mouse or keyboard must not change the policy.
 #
 # "External display connected" combines DRM connectors across all GPUs in sysfs
-# with niri's active external outputs, covering slow eGPU and hybrid-GPU probes
-# on laptops and desktops. The internal panel is only switched off after niri
+# with Umbriel's active external outputs, covering slow eGPU and hybrid-GPU probes
+# on laptops and desktops. The internal panel is only switched off after Umbriel
 # reports an active external output, so a connector that claims to be connected
 # but is not being driven cannot leave the session without a display. Output
-# control uses niri's IPC. Lid-closed AC sleeps wait for displays to settle at
+# control uses Umbriel's IPC. Lid-closed AC sleeps wait for displays to settle at
 # startup and after resume, bounded so a broken compositor cannot keep the
 # machine awake. State is polled: a couple of seconds of latency on a lid event
 # is not noticeable next to a suspend or hibernate.
@@ -252,7 +252,7 @@ def on_battery():
 def battery_capacity():
     """Lowest system battery percentage, or None when it cannot be read.
 
-    Used for the session's 5% emergency path (niri-resume save-shutdown).
+    Used for the session's 5% emergency path (umbriel-resume save-shutdown).
     UPower's 3% PowerOff is the system-wide fallback when no session daemon is
     running. On a dual-battery machine the lowest pack wins, which errs on the
     safe side.
@@ -289,7 +289,7 @@ def is_internal_output(name):
 
 
 def external_monitor_connected(outputs=None):
-    """True when an external DRM connector or active niri output is present."""
+    """True when an external DRM connector or active Umbriel output is present."""
     for connector_dir in sorted(glob.glob(DRM_CONNECTOR_GLOB)):
         connector = os.path.basename(connector_dir)
         if "-" not in connector:
@@ -302,24 +302,29 @@ def external_monitor_connected(outputs=None):
         if read_text(os.path.join(connector_dir, "status")) == "connected":
             return True
 
-    # niri output state supplements sysfs for slow eGPU/hybrid GPU probes.
+    # Umbriel output state supplements sysfs for slow eGPU/hybrid GPU probes.
     if outputs is None:
-        outputs = niri_outputs()
+        outputs = umbriel_outputs()
     return bool(outputs and external_outputs_active(outputs))
 
 
-# --- niri IPC ---------------------------------------------------------------
+# --- Umbriel IPC ------------------------------------------------------------
 
-
-def niri_socket():
-    configured = os.environ.get("NIRI_SOCKET")
+def umbriel_socket():
+    configured = os.environ.get("UMBRIEL_SOCKET")
     if configured and os.path.exists(configured):
         return configured
 
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-    candidates = glob.glob(os.path.join(runtime_dir, "niri*.sock"))
+    candidates = []
+    wayland_display = os.environ.get("WAYLAND_DISPLAY")
+    if wayland_display:
+        candidates.append(os.path.join(runtime_dir, f"umbriel-{wayland_display}.sock"))
+    candidates.extend(glob.glob(os.path.join(runtime_dir, "umbriel*.sock")))
     existing = []
     for path in candidates:
+        if not os.path.exists(path):
+            continue
         try:
             existing.append((os.path.getmtime(path), path))
         except OSError:
@@ -329,99 +334,110 @@ def niri_socket():
     return max(existing)[1]
 
 
-def run_niri_capture(*args, timeout=5):
-    socket = niri_socket()
+def run_umbriel_capture(*args, timeout=5):
+    socket = umbriel_socket()
     if socket is None:
         return None
 
     env = dict(os.environ)
-    env["NIRI_SOCKET"] = socket
+    env["UMBRIEL_SOCKET"] = socket
     try:
         result = subprocess.run(
-            ["niri", "msg", *args],
+            ["umbriel", *args],
             capture_output=True,
             text=True,
             timeout=timeout,
             env=env,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        log(f"niri msg {' '.join(args)} failed: {error}")
+        log(f"umbriel {' '.join(args)} failed: {error}")
         return None
     if result.returncode != 0:
-        log(f"niri msg {' '.join(args)} exited {result.returncode}: {result.stderr.strip()}")
+        log(f"umbriel {' '.join(args)} exited {result.returncode}: {result.stderr.strip()}")
         return None
     return result.stdout
 
 
-def run_niri(*args):
-    return run_niri_capture(*args) is not None
+def run_umbriel(*args):
+    return run_umbriel_capture(*args) is not None
 
 
-def niri_outputs():
-    stdout = run_niri_capture("--json", "outputs")
+def umbriel_outputs():
+    stdout = run_umbriel_capture("outputs", "--json")
     if stdout is None:
         return None
     try:
         outputs = json.loads(stdout)
     except json.JSONDecodeError as error:
-        log(f"could not parse niri outputs: {error}")
+        log(f"could not parse umbriel outputs: {error}")
         return None
-    if not isinstance(outputs, dict):
-        log("niri returned outputs that are not a JSON object")
+    if not isinstance(outputs, list):
+        log("umbriel returned outputs that are not a JSON array")
         return None
     return outputs
 
 
+def output_name(output):
+    name = output.get("name") if isinstance(output, dict) else None
+    return name if isinstance(name, str) else ""
+
+
 def internal_output_names(outputs):
-    return sorted(name for name in outputs if is_internal_output(name))
+    return sorted(name for name in (output_name(output) for output in outputs) if name and is_internal_output(name))
 
 
 def output_is_active(output):
-    return isinstance(output, dict) and (
-        output.get("logical") is not None or output.get("current_mode") is not None
-    )
+    return isinstance(output, dict) and output.get("enabled") is True
 
 
 def external_outputs_active(outputs):
     return [
         name
-        for name, output in outputs.items()
-        if not is_internal_output(name)
+        for output in outputs
+        if (name := output_name(output))
+        and not is_internal_output(name)
         and not name.startswith(NON_DISPLAY_CONNECTOR_PREFIXES)
         and output_is_active(output)
     ]
 
 
+def output_by_name(outputs, name):
+    for output in outputs:
+        if output_name(output) == name:
+            return output
+    return None
+
+
 def disable_internal_outputs():
-    """Turn off every internal panel niri is currently driving.
+    """Turn off every internal panel Umbriel is currently driving.
 
     Called on entering clamshell mode and periodically afterwards. The repeat
-    is deliberate: niri's runtime output changes are temporary and can be
-    forgotten when the config is reloaded (the display setup script rewrites
-    its include at session start), so clamshell mode re-asserts itself.
+    is deliberate: Umbriel's temporary output changes can be forgotten when the
+    configuration is reloaded (the display setup script rewrites its include),
+    so clamshell mode re-asserts itself.
     """
-    outputs = niri_outputs()
+    outputs = umbriel_outputs()
     if outputs is None:
         return
     if not external_outputs_active(outputs):
-        log("no external output is active in niri yet; leaving the internal panel on")
+        log("no external output is active in umbriel yet; leaving the internal panel on")
         return
     for name in internal_output_names(outputs):
-        output = outputs.get(name)
-        if isinstance(output, dict) and output.get("logical") is not None:
-            if run_niri("output", name, "off"):
+        output = output_by_name(outputs, name)
+        if output_is_active(output):
+            if run_umbriel("msg", "output-disable", name):
                 log(f"turned off internal output {name} for clamshell mode")
 
 
 def enable_internal_outputs():
     """Turn internal panels back on when leaving clamshell mode."""
-    outputs = niri_outputs()
+    outputs = umbriel_outputs()
     if outputs is None:
         return
     for name in internal_output_names(outputs):
-        output = outputs.get(name)
-        if isinstance(output, dict) and output.get("logical") is None:
-            if run_niri("output", name, "on"):
+        output = output_by_name(outputs, name)
+        if output is not None and not output_is_active(output):
+            if run_umbriel("msg", "output-enable", name):
                 log(f"turned internal output {name} back on")
 
 
@@ -471,33 +487,34 @@ def run_systemctl(verb):
 
 
 def emergency_shutdown(capacity):
-    """Save the niri session through the usual path, then power off.
+    """Save the Umbriel session through the usual path, then power off.
 
-    The shipped session actions run "niri-resume save-shutdown || systemctl
-    poweroff"; this is the same sequence from the battery watchdog. niri-resume
-    writes the snapshot first, so the next login restores the open apps.
+    The shipped session actions run "umbriel-resume save-shutdown || systemctl
+    poweroff"; this is the same sequence from the battery watchdog.
+    umbriel-resume writes the snapshot first, so the next login restores the
+    open apps.
     """
-    log(f"battery at {capacity}% on battery: saving the session through niri-resume and shutting down")
+    log(f"battery at {capacity}% on battery: saving the session through umbriel-resume and shutting down")
     env = dict(os.environ)
-    socket = niri_socket()
+    socket = umbriel_socket()
     if socket is not None:
-        env["NIRI_SOCKET"] = socket
+        env["UMBRIEL_SOCKET"] = socket
     try:
         result = subprocess.run(
-            ["niri-resume", "save-shutdown"],
+            ["umbriel-resume", "save-shutdown"],
             capture_output=True,
             text=True,
             env=env,
         )
     except OSError as error:
-        log(f"could not run niri-resume save-shutdown: {error}")
+        log(f"could not run umbriel-resume save-shutdown: {error}")
         result = None
 
     if result is not None and result.returncode == 0:
         return
     if result is not None:
         detail = result.stderr.strip() or result.stdout.strip()
-        log(f"niri-resume save-shutdown failed: {detail}")
+        log(f"umbriel-resume save-shutdown failed: {detail}")
     log("falling back to systemctl poweroff")
     run_systemctl("poweroff")
 
@@ -577,7 +594,7 @@ def run():
     next_recheck = 0.0
     last_wall = time.time()
     sleep_wait_deadline = None
-    waiting_for_niri = False
+    waiting_for_umbriel = False
 
     try:
         while True:
@@ -591,7 +608,7 @@ def run():
             capacity = battery_capacity()
             if handle_critical_battery(on_battery_power, capacity):
                 sleep_wait_deadline = None
-                waiting_for_niri = False
+                waiting_for_umbriel = False
                 time.sleep(POLL_SECONDS)
                 continue
 
@@ -600,27 +617,27 @@ def run():
 
             if new_mode is not Mode.SLEEP:
                 sleep_wait_deadline = None
-                waiting_for_niri = False
+                waiting_for_umbriel = False
 
             if new_mode is Mode.SLEEP and mode is not Mode.SLEEP:
-                if waiting_for_niri:
-                    if niri_outputs() is not None:
-                        waiting_for_niri = False
+                if waiting_for_umbriel:
+                    if umbriel_outputs() is not None:
+                        waiting_for_umbriel = False
                         deadline = time.monotonic() + DISPLAY_SETTLE_SECONDS
                         if mode is None:
                             deadline = min(deadline, startup_deadline)
                         sleep_wait_deadline = deadline
                     elif time.monotonic() >= startup_deadline:
-                        waiting_for_niri = False
+                        waiting_for_umbriel = False
                 elif sleep_wait_deadline is None:
                     now = time.monotonic()
                     if resumed and mode is Mode.CLAMSHELL:
                         sleep_wait_deadline = now + DISPLAY_SETTLE_SECONDS
                         log("resumed without an external display yet; settling before sleep")
                     elif not on_battery_power:
-                        if mode is None and niri_socket() is None and now < startup_deadline:
-                            waiting_for_niri = True
-                            log("waiting for niri before checking sleep policy")
+                        if mode is None and umbriel_socket() is None and now < startup_deadline:
+                            waiting_for_umbriel = True
+                            log("waiting for umbriel before checking sleep policy")
                         else:
                             deadline = now + DISPLAY_SETTLE_SECONDS
                             if mode is None:
@@ -632,7 +649,7 @@ def run():
                         sleep_wait_deadline = startup_battery_deadline
                         log("lid closed on battery at startup; waiting briefly before sleep")
 
-                if waiting_for_niri or (
+                if waiting_for_umbriel or (
                     sleep_wait_deadline is not None and time.monotonic() < sleep_wait_deadline
                 ):
                     time.sleep(POLL_SECONDS)
@@ -661,9 +678,9 @@ def run():
 
             time.sleep(POLL_SECONDS)
     finally:
-        # Re-enable the panel if the service is stopped (or niri disappears)
-        # while the lid is shut in clamshell mode. If niri is already gone the
-        # IPC calls fail harmlessly; the next session starts with its normal
+        # Re-enable the panel if the service is stopped (or Umbriel disappears)
+        # while the lid is shut in clamshell mode. If Umbriel is already gone
+        # the IPC calls fail harmlessly; the next session starts with its normal
         # output configuration anyway.
         if mode is Mode.CLAMSHELL:
             enable_internal_outputs()

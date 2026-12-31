@@ -43,7 +43,7 @@ config:
     (>):
     # Match Fedora's main system-config-printer package: the legacy print-job
     # notification applet and its XDG autostart entry live in a separate
-    # subpackage and are not started on a niri/Noctalia session.
+    # subpackage and are not started on an Umbriel/Noctalia session.
     - rm -f "%{install-root}%{bindir}/system-config-printer-applet"
       "%{install-root}%{sysconfdir}/xdg/autostart/print-applet.desktop"
       "%{install-root}%{mandir}/man1/system-config-printer-applet.1"

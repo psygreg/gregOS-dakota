@@ -1,8 +1,9 @@
 # gregOS: userspace binaries/libraries assembled by
-# scripts/build-userspace-payload.sh (niri, Noctalia, greetd, Noctalia Greeter,
-# snapd, Nix, LinuxToys, niri-resume, fonts and helpers). The workflow
-# populates files/gregos-payload/root before BuildStream runs; the committed
-# placeholder keeps the local source path valid for graph validation.
+# scripts/build-userspace-payload.sh (umbriel, Noctalia, greetd, Noctalia
+# Greeter, xdg-desktop-portal-umbriel, snapd, Nix, LinuxToys, umbriel-resume,
+# Umbriel-Settings, fonts and helpers). The workflow populates
+# files/gregos-payload/root before BuildStream runs; the committed placeholder
+# keeps the local source path valid for graph validation.
 kind: manual
 
 sources:

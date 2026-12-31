@@ -137,7 +137,7 @@ config:
           Labels:
             'com.github.containers.toolbox': 'true'
             'org.opencontainers.image.title': 'gregOS Dakota'
-            'org.opencontainers.image.description': 'A custom niri + Noctalia desktop image built on Bluefin Dakota'
+            'org.opencontainers.image.description': 'A custom Umbriel + Noctalia desktop image built on Bluefin Dakota'
             'org.opencontainers.image.vendor': 'psygreg'
             'org.opencontainers.image.licenses': 'Apache-2.0'
             'org.opencontainers.image.url': 'https://github.com/psygreg/gregOS-dakota'

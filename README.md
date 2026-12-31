@@ -2,7 +2,7 @@
 
 gregOS desktop image built as a BuildStream fork of [Bluefin Dakota](https://github.com/projectbluefin/dakota),
 using the **Dakota gaming base** (Open Gaming Collective kernel, 32-bit graphics
-libraries, gamescope session) with **niri + Noctalia** on top.
+libraries, gamescope session) with **Umbriel + Noctalia** on top.
 
 - AMD/Intel image: `ghcr.io/psygreg/gregos-dakota` (tags `latest`, `stable`, `YYYYMMDD`, short SHA)
 - NVIDIA image: `ghcr.io/psygreg/gregos-dakota-nvidia` (same tags)
@@ -23,7 +23,7 @@ libraries, gamescope session) with **niri + Noctalia** on top.
   services, portals and oo7 stay.
 - **Secrets use oo7**: `greetd` and `login` PAM stacks are password-only with
   `pam_oo7` hooks (mirroring Dakota's `gdm-password`); `oo7-daemon.service` is
-  wired into the niri user manager. `system-auth` keeps fingerprint support for
+  wired into the Umbriel user manager. `system-auth` keeps fingerprint support for
   sudo/polkit.
 - **Native Steam is not shipped**: the upstream gaming stack's Valve
   launcher/bootstrap (`/usr/bin/steam`, `/usr/lib/steam`, desktop entry and
@@ -31,14 +31,21 @@ libraries, gamescope session) with **niri + Noctalia** on top.
   (`pkgs.steam` in `home.nix`) or Flatpak. The 32-bit host graphics slice,
   Nix graphics bundles and Valve controller/VR udev rules stay so Nix Steam,
   32-bit games and controllers work; Gaming Mode uses the user-installed Steam.
-- **niri + Noctalia** replace GNOME Shell:
-  - niri (upstream maintainer COPR; refuses the unpatched 26.04 package)
+- **Umbriel + Noctalia** replace GNOME Shell:
+  - Umbriel (Terra), plus `xdg-desktop-portal-umbriel` for screen capture,
+    screenshots, input capture and global shortcuts
   - Noctalia shell and Noctalia Greeter (Terra)
-  - greetd, xwayland-satellite, xorg-x11-server-Xwayland, blackbox-terminal,
-    NiriMod, niri-resume (upstream Ghostty and the broken GVim launcher are
-    not shipped; Nautilus' "Open in Terminal" opens BlackBox)
-  - gregOS defaults from the old image: `/etc/niri`, `/usr/share/gregos/niri`,
-    `/usr/share/gregos/noctalia`, `/etc/skel` seed configs
+  - greetd, xorg-x11-server-Xwayland, blackbox-terminal,
+    Umbriel-Settings (AppImage extracted into the image), umbriel-resume
+    (upstream Ghostty and the broken GVim launcher are not shipped;
+    Nautilus' "Open in Terminal" opens BlackBox)
+  - gregOS defaults from the old image: `/etc/xdg/umbriel`,
+    `/usr/share/gregos/umbriel`, `/usr/share/gregos/noctalia`, `/etc/skel`
+    seed configs. Existing users with `~/.config/niri/config.kdl` are
+    automatically migrated by `gregos-niri-to-umbriel` (run by
+    `gregos-umbriel-config-seed`), which translates the previous niri config
+    to `~/.config/umbriel/config.toml` and is also available manually as
+    `gregos-niri-to-umbriel`
 - **LinuxToys, Nix, Snap** are installed in the image, including:
   - LinuxToys (latest release), its helper scripts, Flatpak/skel defaults and
     its Python `requests` stack from `freedesktop-sdk`
@@ -55,7 +62,7 @@ libraries, gamescope session) with **niri + Noctalia** on top.
   the CUPS daemon/filters stack and cups-pk-helper instead of upstream's
   stripped library-only helper module for the removed gnome-control-center.
 - **Performance/defaults preserved**:
-  - laptop lid/power policy, UPower, logind, clamshell service, niri display
+  - laptop lid/power policy, UPower, logind, clamshell service, Umbriel display
     setup, zswap defaults (25%, zstd, shrinker; no removed `zpool` karg)
   - EAC2 kernel arguments from `10-gregos-eac2.toml` + `30-gregos-gaming.toml`;
     `lockdown=integrity` comes from the pinned signed boot layer
@@ -74,13 +81,13 @@ libraries, gamescope session) with **niri + Noctalia** on top.
 - **Post-install migration**: the old `LinuxToys gregos.bash` steps are now
   image-owned where possible: Flatpak trimming, flatpak/GTK overrides,
   JetBrainsMono Nerd Font, sloth-bash/alias-list/starship defaults,
-  NiriMod, niri-resume, latencydevil, swap/zswap setup and PAM/greeter init no
+  Umbriel-Settings, umbriel-resume, latencydevil, swap/zswap setup and PAM/greeter init no
   longer require opening LinuxToys. Hermes Agent is a 1 GB downloaded AppImage
   and is intentionally not baked into the image; install it with LinuxToys or
   its upstream AppImage when needed.
 - **Server variants** (`gregos-dakota-server` and
-  `gregos-dakota-server-nvidia`) keep niri + Noctalia, system-config-printer,
-  LinuxToys, NiriMod and Resources but ship only the basic app set (Nautilus,
+  `gregos-dakota-server-nvidia`) keep Umbriel + Noctalia, system-config-printer,
+  LinuxToys, Umbriel-Settings and Resources but ship only the basic app set (Nautilus,
   GNOME Text Editor, Disks, ChairLift and Helium/Resources Flatpaks; the other
   desktop Flatpak preinstalls are dropped by `setup-image.sh`). They add the
   static Docker Engine (29.10.2) with the compose (v5.8.1) and buildx (v0.39.1)
@@ -201,7 +208,7 @@ share rounds timestamps and breaks the ownership export validation. Remove
 - `files/upstream-boot/` — placeholders; `{default,nvidia}/root/` are generated
 - `scripts/fetch-upstream-boot.sh` — pins/extracts the signed boot layer
 - `scripts/build-userspace-payload.sh` + `scripts/payload-inner.sh` — payload
-  builder (niri/Noctalia/greetd/snapd/Nix/LinuxToys/helpers + private closure)
+  builder (Umbriel/Noctalia/greetd/snapd/Nix/LinuxToys/helpers + private closure)
 - `pin/upstream-boot.env` — upstream gaming image digests matching this fork
   base commit (upstream `testing` images, signed); refreshed weekly by
   `scripts/update_upstream_boot.py`

@@ -19,8 +19,8 @@
 # small retry loop: first let wlroots pick a hardware renderer, and if the
 # compositor cannot get through startup, retry pinned to the software (pixman)
 # renderer, which always works regardless of GPU, driver, or render-node quirks.
-# The desktop session the user logs into afterwards is unaffected - niri/smithay
-# does its own renderer selection and uses hardware.
+# The desktop session the user logs into afterwards is unaffected - Umbriel
+# (wlroots) does its own renderer selection and uses hardware.
 #
 # Each attempt runs as a child we watch for a short grace period. A renderer
 # creation failure is immediate, so a compositor still alive after the grace
