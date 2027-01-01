@@ -1,0 +1,17 @@
+Subject: Fix implicit int declaration under GCC 15 / C23
+Upstream-Status: Pending
+
+GCC now rejects `extern dry_run;` (implicit int was removed in C23).
+Exit: Drop when upstream tags a release with the declaration typed.
+
+--- a/xcur2png.c
++++ b/xcur2png.c
+@@ -671,7 +671,7 @@
+   int ret;
+   int count = 0;
+   char pngName[PATH_MAX] = {0};
+-  extern dry_run;
++  extern int dry_run;
+   
+   //Write comment on config-file.
+   fprintf (conffp,"#size\texhot\tyhot\tPath to PNG image\tdelay\n");

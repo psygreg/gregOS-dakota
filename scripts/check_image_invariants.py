@@ -59,6 +59,7 @@ REQUIRED_PATHS = (
     "files/harpy-overlay/root/etc/xdg/mimeapps.list",
     "files/harpy-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf",
     "files/harpy-overlay/root/usr/share/harpy/setup-image.sh",
+    "files/harpy-overlay/root/usr/share/harpy/logos/harpy",
     "files/harpy-overlay/root/usr/lib/systemd/system/nix.mount",
     "files/harpy-overlay/root/usr/share/harpy/home-manager/home.nix",
     "elements/bluefin/deps.bst",
@@ -121,6 +122,7 @@ REQUIRED_TEXT = {
         "harpy-steam-presence-sync.timer",
         "20-zswap.toml",
         "GNOME shell/GDM leftover",
+        "/usr/share/harpy/logos",
     ),
     "files/harpy-overlay/root/usr/lib/systemd/system/nix.mount": (
         "What=/home/nix",

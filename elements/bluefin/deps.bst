@@ -18,6 +18,7 @@ depends:
   - bluefin/chairlift.bst
 
   - bluefin/fastfetch.bst
+  - bluefin/nwg-look.bst
   - bluefin/nerd-fonts-symbols.bst
   # Complete non-CJK Noto script set (Tibetan for Dzongkha, Myanmar for
   # Burmese, Indic and other scripts). Noto CJK arrives from gnomeos-deps and

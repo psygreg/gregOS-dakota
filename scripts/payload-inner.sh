@@ -243,11 +243,16 @@ StartupWMClass=umbriel-settings
 EOF
 fi
 chmod 0644 "$OUT/usr/share/applications/umbriel-settings.desktop"
-us_icon="$(find "$LTCACHE/umbriel-settings/squashfs-root" -maxdepth 3 \
-    -type f -name 'umbriel-settings.png' -print -quit)"
+# The AppImage root's umbriel-settings.png is a symlink into hicolor; follow
+# the real PNG instead of stopping at maxdepth 3, which missed it.
+us_icon="$(find "$LTCACHE/umbriel-settings/squashfs-root" -type f \
+    -name 'umbriel-settings.png' -print -quit)"
 if [[ -n "$us_icon" ]]; then
+    us_size="$(basename "$(dirname "$(dirname "$us_icon")")")"
+    [[ "$us_size" =~ ^[0-9]+x[0-9]+$ ]] || us_size=256x256
+    install -d "$OUT/usr/share/icons/hicolor/$us_size/apps"
     install -m 0644 "$us_icon" \
-        "$OUT/usr/share/icons/hicolor/128x128/apps/umbriel-settings.png"
+        "$OUT/usr/share/icons/hicolor/$us_size/apps/umbriel-settings.png"
 else
     echo "WARNING: Umbriel-Settings icon not found in AppImage" >&2
 fi

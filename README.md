@@ -40,7 +40,8 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
     screenshots, input capture and global shortcuts
   - Noctalia shell and Noctalia Greeter (Terra)
   - greetd, xorg-x11-server-Xwayland, blackbox-terminal,
-    Umbriel-Settings (AppImage extracted into the image), umbriel-resume
+    Umbriel-Settings (AppImage extracted into the image), umbriel-resume,
+    nwg-look (GTK Settings, with xcur2png for cursor previews)
     (upstream Ghostty and the broken GVim launcher are not shipped;
     Nautilus' "Open in Terminal" opens BlackBox)
   - Harpy defaults from the old image: `/etc/xdg/umbriel`,

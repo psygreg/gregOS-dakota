@@ -250,6 +250,19 @@ if [[ -d "$ROOT/usr/share/harpy/skel" ]]; then
     fi
 fi
 
+# --- fastfetch: Harpy logo instead of Bluefin's dinosaurs -------------------
+# common installs /etc/ublue-os/fastfetch.json pointing at bluefin-logos.
+# ublue-fastfetch only passes --logo when shuffle-logo is true; the directory
+# holds one Braille-silhouette logo using the terminal's default foreground,
+# so it reads white on dark terminals and black on light ones.
+install -d "$ROOT/etc/ublue-os"
+cat > "$ROOT/etc/ublue-os/fastfetch.json" <<'EOF'
+{
+  "logo-directory": "/usr/share/harpy/logos",
+  "shuffle-logo": true
+}
+EOF
+
 # --- ensure GNOME shell/GDM are absent --------------------------------------
 for leftover in \
     "$ROOT/usr/bin/gnome-shell" "$ROOT/usr/bin/gdm" \
