@@ -214,6 +214,35 @@ jobs:
             exit 1
           fi
 
+      - name: Pre-fetch element sources
+        env:
+          BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The desktop and server pipelines run concurrently and share the
+          # persistent git source cache. Dulwich's shallow.lock is not
+          # cross-process locked, so two pipelines fetching the same repo at
+          # once fail with FileLocked. Fetch the full supergraph once before
+          # starting the parallel variants.
+          docker exec "$BUILDER_CONTAINER" bash -lc \
+            'find /root/.cache/buildstream/sources -name "*.lock" -type f -delete 2>/dev/null || true'
+          for attempt in 1 2 3; do
+            if docker exec -w "$GITHUB_WORKSPACE" \
+              -e BST_FLAGS="${BST_FLAGS}" -e BUILD_SERVER=true \
+              "$BUILDER_CONTAINER" bash -lc \
+              'just bst source fetch --deps all oci/bluefin.bst oci/bluefin-nvidia.bst'; then
+              echo "==> Source pre-fetch complete"
+              break
+            fi
+            if [[ "${attempt}" -eq 3 ]]; then
+              echo "ERROR: source pre-fetch failed after 3 attempts" >&2
+              exit 1
+            fi
+            echo "==> Source pre-fetch attempt ${attempt} failed; retrying" >&2
+            sleep 10
+          done
+
       # The desktop and server graphs are independent and share only the
       # persistent BuildStream cache (/permacache/buildstream); each variant
       # runs its own workspace copy so .build-out, .build-ownership and .bst
