@@ -40,19 +40,19 @@ variables:
   sysroot-seed: 7f9c5d11-3a26-4b9e-8e21-1d4f3f9e2c57
   # Baked into org.opencontainers.image.ref.name: the `bootc upgrade`
   # origin. Gaming gets its own repo since tags are release channels.
-  image-repo: gregos-dakota-nvidia
-  gregos-variant: nvidia
+  image-repo: harpy-nvidia
+  harpy-variant: nvidia
   ownership-variant: nvidia
   (?):
   - gaming == true:
       ownership-variant: nvidia-gaming
   - server == true:
-      image-repo: gregos-dakota-server-nvidia
-      gregos-variant: server-nvidia
+      image-repo: harpy-server-nvidia
+      harpy-variant: server-nvidia
       ownership-variant: server-nvidia
   - server == true and gaming == true:
-      image-repo: gregos-dakota-server-nvidia
-      gregos-variant: server-nvidia
+      image-repo: harpy-server-nvidia
+      harpy-variant: server-nvidia
       ownership-variant: server-nvidia-gaming
 
 config:
@@ -63,7 +63,7 @@ config:
         --root /layer --basis /ownership/ownership/basis.json
 
     - |
-      bash /layer/usr/share/gregos/setup-image.sh /layer %{gregos-variant}
+      bash /layer/usr/share/harpy/setup-image.sh /layer %{harpy-variant}
 
     - |
       prepare-image.sh \
@@ -141,12 +141,12 @@ config:
         config:
           Labels:
             'com.github.containers.toolbox': 'true'
-            'org.opencontainers.image.title': 'gregOS Dakota NVIDIA'
+            'org.opencontainers.image.title': 'Harpy NVIDIA'
             'org.opencontainers.image.description': 'A custom Umbriel + Noctalia desktop image built on Bluefin Dakota with NVIDIA proprietary driver'
             'org.opencontainers.image.vendor': 'psygreg'
             'org.opencontainers.image.licenses': 'Apache-2.0 AND LicenseRef-NVIDIA-SLA'
-            'org.opencontainers.image.url': 'https://github.com/psygreg/gregOS-dakota'
-            'org.opencontainers.image.source': 'https://github.com/psygreg/gregOS-dakota'
+            'org.opencontainers.image.url': 'https://github.com/psygreg/harpy'
+            'org.opencontainers.image.source': 'https://github.com/psygreg/harpy'
             'containers.bootc': '1'
         index-annotations:
           'org.opencontainers.image.ref.name': 'ghcr.io/psygreg/%{image-repo}:latest'

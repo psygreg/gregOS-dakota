@@ -4,7 +4,7 @@
 The weekly updater only rewrites source pins under elements/ and the pinned
 boot digests, but a junction bump can remove overridden elements or shift
 patches. This checker runs before the workflow commits anything: if an
-upstream update would drop any gregOS change, validation fails and nothing is
+upstream update would drop any Harpy change, validation fails and nothing is
 pushed. Nix/Home Manager and firmware update behavior are intentionally left
 to users and must stay untouched by the updater.
 """
@@ -29,38 +29,38 @@ ABSENT_PATHS = (
 )
 
 REQUIRED_PATHS = (
-    "elements/gregos/overlay.bst",
-    "elements/gregos/docker.bst",
-    "elements/gregos/server-config.bst",
-    "elements/gregos/pinned-boot.bst",
-    "elements/gregos/pinned-boot-nvidia.bst",
+    "elements/harpy/overlay.bst",
+    "elements/harpy/docker.bst",
+    "elements/harpy/server-config.bst",
+    "elements/harpy/pinned-boot.bst",
+    "elements/harpy/pinned-boot-nvidia.bst",
     "files/secure-boot/dakota-secure-boot",
-    "files/gregos-overlay/root/usr/libexec/gregos/etc-users-merge",
-    "files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate",
-    "files/gregos-overlay/root/usr/libexec/gregos/console-shim",
-    "files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel",
-    "files/gregos-overlay/root/usr/libexec/gregos/umbriel-display-setup",
-    "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed",
-    "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-repair",
-    "files/gregos-overlay/root/usr/libexec/gregos/steam-presence-sync",
-    "files/gregos-overlay/root/usr/libexec/gregos/gaming-mode",
-    "files/gregos-overlay/root/usr/libexec/gregos/greeter-default-session",
-    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.service",
-    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.path",
-    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-steam-presence-sync.timer",
-    "files/gregos-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-gregos-automount-retry.conf",
-    "files/gregos-overlay/root/usr/lib/systemd/user/xdg-document-portal.service.d/10-gregos-selfheal.conf",
+    "files/harpy-overlay/root/usr/libexec/harpy/etc-users-merge",
+    "files/harpy-overlay/root/usr/libexec/harpy/vconsole-karg-migrate",
+    "files/harpy-overlay/root/usr/libexec/harpy/console-shim",
+    "files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel",
+    "files/harpy-overlay/root/usr/libexec/harpy/umbriel-display-setup",
+    "files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-seed",
+    "files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-repair",
+    "files/harpy-overlay/root/usr/libexec/harpy/steam-presence-sync",
+    "files/harpy-overlay/root/usr/libexec/harpy/gaming-mode",
+    "files/harpy-overlay/root/usr/libexec/harpy/greeter-default-session",
+    "files/harpy-overlay/root/usr/lib/systemd/system/harpy-steam-presence-sync.service",
+    "files/harpy-overlay/root/usr/lib/systemd/system/harpy-steam-presence-sync.path",
+    "files/harpy-overlay/root/usr/lib/systemd/system/harpy-steam-presence-sync.timer",
+    "files/harpy-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-harpy-automount-retry.conf",
+    "files/harpy-overlay/root/usr/lib/systemd/user/xdg-document-portal.service.d/10-harpy-selfheal.conf",
     "elements/bluefin/cifs-utils.bst",
     "elements/bluefin/talloc.bst",
-    "files/gregos-overlay/root/usr/share/gregos/dotfiles/umbriel/config.toml",
-    "files/gregos-overlay/root/usr/share/gregos/umbriel/defaults/config.toml",
-    "files/gregos-overlay/root/usr/share/dbus-1/services/org.gnome.Console.service",
-    "files/gregos-overlay/root/usr/lib/udev/rules.d/60-gregos-drm-permissions.rules",
-    "files/gregos-overlay/root/etc/xdg/mimeapps.list",
-    "files/gregos-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf",
-    "files/gregos-overlay/root/usr/share/gregos/setup-image.sh",
-    "files/gregos-overlay/root/usr/lib/systemd/system/nix.mount",
-    "files/gregos-overlay/root/usr/share/gregos/home-manager/home.nix",
+    "files/harpy-overlay/root/usr/share/harpy/dotfiles/umbriel/config.toml",
+    "files/harpy-overlay/root/usr/share/harpy/umbriel/defaults/config.toml",
+    "files/harpy-overlay/root/usr/share/dbus-1/services/org.gnome.Console.service",
+    "files/harpy-overlay/root/usr/lib/udev/rules.d/60-harpy-drm-permissions.rules",
+    "files/harpy-overlay/root/etc/xdg/mimeapps.list",
+    "files/harpy-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf",
+    "files/harpy-overlay/root/usr/share/harpy/setup-image.sh",
+    "files/harpy-overlay/root/usr/lib/systemd/system/nix.mount",
+    "files/harpy-overlay/root/usr/share/harpy/home-manager/home.nix",
     "elements/bluefin/deps.bst",
     "elements/bluefin/system-config-printer.bst",
     "elements/gaming/host-platform.bst",
@@ -74,8 +74,8 @@ REQUIRED_PATHS = (
 
 REQUIRED_TEXT = {
     "elements/bluefin/deps.bst": (
-        "gregos/userspace-payload.bst",
-        "gregos/overlay.bst",
+        "harpy/userspace-payload.bst",
+        "harpy/overlay.bst",
         "freedesktop-sdk.bst:components/noto-fonts.bst",
         "freedesktop-sdk.bst:components/python3-requests.bst",
         "bluefin/uupd.bst",
@@ -94,14 +94,14 @@ REQUIRED_TEXT = {
     "files/gaming-session/io.projectbluefin.dakota.ReturnToGamingMode.desktop": (
         "NoDisplay=true",
     ),
-    "elements/gregos/pinned-boot.bst": (
+    "elements/harpy/pinned-boot.bst": (
         "path: files/secure-boot",
-        "gregos-secure-boot/dakota-secure-boot",
+        "harpy-secure-boot/dakota-secure-boot",
         "usr/libexec/dakota-secure-boot",
     ),
-    "elements/gregos/pinned-boot-nvidia.bst": (
+    "elements/harpy/pinned-boot-nvidia.bst": (
         "path: files/secure-boot",
-        "gregos-secure-boot/dakota-secure-boot",
+        "harpy-secure-boot/dakota-secure-boot",
         "usr/libexec/dakota-secure-boot",
     ),
     "files/secure-boot/dakota-secure-boot": (
@@ -109,25 +109,25 @@ REQUIRED_TEXT = {
         "legacy_loader()",
         "repair_legacy_boot()",
     ),
-    "files/gregos-overlay/root/usr/share/gregos/setup-image.sh": (
+    "files/harpy-overlay/root/usr/share/harpy/setup-image.sh": (
         "bazaar com.ranfdev.DistroShelf",
         "gvim.desktop",
-        "gregos-vconsole-migrate.service",
-        "gregos-etc-users-merge.service",
+        "harpy-vconsole-migrate.service",
+        "harpy-etc-users-merge.service",
         "link_system nix.mount local-fs.target",
-        "link_system gregos-nix-graphics.service",
-        "gregos-steam-presence-sync.service",
-        "gregos-steam-presence-sync.path",
-        "gregos-steam-presence-sync.timer",
+        "link_system harpy-nix-graphics.service",
+        "harpy-steam-presence-sync.service",
+        "harpy-steam-presence-sync.path",
+        "harpy-steam-presence-sync.timer",
         "20-zswap.toml",
         "GNOME shell/GDM leftover",
     ),
-    "files/gregos-overlay/root/usr/lib/systemd/system/nix.mount": (
+    "files/harpy-overlay/root/usr/lib/systemd/system/nix.mount": (
         "What=/home/nix",
     ),
-    "files/gregos-overlay/root/usr/share/gregos/home-manager/home.nix": (
+    "files/harpy-overlay/root/usr/share/harpy/home-manager/home.nix": (
         "pkgs.steam",
-        "gregos-nix-gc",
+        "harpy-nix-gc",
         "home-manager",
     ),
     "elements/gnome-build-meta.bst": (
@@ -142,7 +142,7 @@ REQUIRED_TEXT = {
     "elements/bluefin/shell-extensions/custom-command-menu.bst": (
         "xdg-terminal-exec (BlackBox in dakota)",
     ),
-    "files/gregos-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf": (
+    "files/harpy-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf": (
         "default=umbriel;gtk",
         "org.freedesktop.impl.portal.AppChooser=gnome",
         "org.freedesktop.impl.portal.Settings=gnome",
@@ -152,18 +152,18 @@ REQUIRED_TEXT = {
         "bluefin/talloc.bst",
         "cifs.spnego.conf",
     ),
-    "files/gregos-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-gregos-automount-retry.conf": (
+    "files/harpy-overlay/root/usr/lib/systemd/system/run-media-.mount.d/10-harpy-automount-retry.conf": (
         "StartLimitIntervalSec=0",
     ),
-    "files/gregos-overlay/root/usr/lib/systemd/user/xdg-document-portal.service.d/10-gregos-selfheal.conf": (
+    "files/harpy-overlay/root/usr/lib/systemd/user/xdg-document-portal.service.d/10-harpy-selfheal.conf": (
         "Restart=on-failure",
         "fusermount3 -uz /run/user/%U/doc",
         "StartLimitIntervalSec=0",
     ),
-    "files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel": (
+    "files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel": (
         "SYSTEM_OPTIONAL_INCLUDES",
     ),
-    "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed": (
+    "files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-seed": (
         "umbriel-config-repair",
     ),
 }
@@ -179,13 +179,13 @@ FORBIDDEN_TEXT = {
     "elements/gaming/host-platform.bst": (
         "gaming/steam-native.bst",
     ),
-    "files/gregos-overlay/root/usr/share/gregos/setup-image.sh": (
+    "files/harpy-overlay/root/usr/share/harpy/setup-image.sh": (
         "disable-module-fwupd",
     ),
     # Ordering this merge after local-fs.target and before systemd-sysusers
     # makes systemd drop home.mount/var.mount/boot-efi.mount from the boot
     # transaction (nix.mount and early config seeds then see read-only /).
-    "files/gregos-overlay/root/usr/lib/systemd/system/gregos-etc-users-merge.service": (
+    "files/harpy-overlay/root/usr/lib/systemd/system/harpy-etc-users-merge.service": (
         "Before=systemd-sysusers.service",
     ),
 }
@@ -194,9 +194,9 @@ FORBIDDEN_TEXT = {
 # image must not gain an automatic home-manager update unit or a uupd/fwupd
 # configuration override from upstream pins.
 FORBIDDEN_GLOBS = (
-    "files/gregos-overlay/root/etc/uupd/**",
-    "files/gregos-overlay/root/usr/lib/systemd/system/*fwupd*.service",
-    "files/gregos-overlay/root/usr/lib/systemd/user/*home-manager*update*",
+    "files/harpy-overlay/root/etc/uupd/**",
+    "files/harpy-overlay/root/usr/lib/systemd/system/*fwupd*.service",
+    "files/harpy-overlay/root/usr/lib/systemd/user/*home-manager*update*",
 )
 
 
@@ -237,7 +237,7 @@ def main() -> int:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
-    print("gregOS image invariants intact")
+    print("Harpy image invariants intact")
     return 0
 
 

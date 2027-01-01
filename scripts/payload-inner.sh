@@ -1,14 +1,14 @@
 #!/bin/bash
 # Runs inside the latest-stable Fedora payload builder container. Produces a root tree in
-# /out containing the gregOS userspace additions (binaries, data and a private
-# library tree at /usr/lib/gregos/fedora/lib). Kept intentionally independent
+# /out containing the Harpy userspace additions (binaries, data and a private
+# library tree at /usr/lib/harpy/fedora/lib). Kept intentionally independent
 # of Dakota's base libs/ABI by copying the Fedora closure (same glibc ABI as
 # the matching Dakota/FDSDK base).
 set -euo pipefail
 
 OUT=/out
 LTCACHE=/var/tmp/lt-cache
-ASSET_CACHE="${GREGOS_ASSET_CACHE:-/var/tmp/gregos-assets}"
+ASSET_CACHE="${HARPY_ASSET_CACHE:-/var/tmp/harpy-assets}"
 ACTIVE_ASSET_LIST="$ASSET_CACHE/.active-downloads"
 mkdir -p "$OUT" "$LTCACHE" "$ASSET_CACHE/downloads" "$ASSET_CACHE/src"
 : > "$ACTIVE_ASSET_LIST"
@@ -132,10 +132,10 @@ done
 
 # Runtime tools for the Nix graphics generator (not part of the image PATH
 # contract, so keep them private with their library closure).
-install -d "$OUT/usr/lib/gregos/tools"
+install -d "$OUT/usr/lib/harpy/tools"
 for tool in patchelf readelf; do
     if [[ -x "/usr/bin/$tool" ]]; then
-        install -Dm755 "/usr/bin/$tool" "$OUT/usr/lib/gregos/tools/$tool"
+        install -Dm755 "/usr/bin/$tool" "$OUT/usr/lib/harpy/tools/$tool"
     fi
 done
 
@@ -193,13 +193,13 @@ find "$LTCACHE/font" -maxdepth 1 -type f -name '*.ttf' -exec cp -a {} "$OUT/usr/
 # are reused until upstream actually moves).
 sloth_sha="$(gh_main_sha psygreg/sloth-bash || true)"
 sloth_ref="${sloth_sha:-main}"
-install -d "$OUT/usr/share/gregos/skel"
+install -d "$OUT/usr/share/harpy/skel"
 for f in sloth-bash alias-list; do
     fetch_cached_url "https://raw.githubusercontent.com/psygreg/sloth-bash/${sloth_ref}/$f" \
-        "$OUT/usr/share/gregos/skel/$f"
+        "$OUT/usr/share/harpy/skel/$f"
 done
 fetch_cached_url "https://raw.githubusercontent.com/psygreg/sloth-bash/${sloth_ref}/starship.toml" \
-    "$OUT/usr/share/gregos/skel/starship.toml"
+    "$OUT/usr/share/harpy/skel/starship.toml"
 
 # Umbriel-Settings (AppImage extracted at build time; it bundles Python and Qt
 # so it does not depend on Dakota's Python or Qt ABI)
@@ -212,11 +212,11 @@ install -m 0755 "$us_appimage" "$LTCACHE/umbriel-settings/Umbriel-Settings.AppIm
 (cd "$LTCACHE/umbriel-settings" && ./Umbriel-Settings.AppImage --appimage-extract >/dev/null)
 [[ -d "$LTCACHE/umbriel-settings/squashfs-root" ]] \
     || { echo "FATAL: Umbriel-Settings AppImage extraction failed" >&2; exit 1; }
-install -d "$OUT/usr/lib/gregos/umbriel-settings"
-cp -a "$LTCACHE/umbriel-settings/squashfs-root/." "$OUT/usr/lib/gregos/umbriel-settings/"
+install -d "$OUT/usr/lib/harpy/umbriel-settings"
+cp -a "$LTCACHE/umbriel-settings/squashfs-root/." "$OUT/usr/lib/harpy/umbriel-settings/"
 cat > "$OUT/usr/bin/umbriel-settings" <<'EOF'
 #!/bin/sh
-exec /usr/lib/gregos/umbriel-settings/AppRun "$@"
+exec /usr/lib/harpy/umbriel-settings/AppRun "$@"
 EOF
 chmod 0755 "$OUT/usr/bin/umbriel-settings"
 # Expose the extracted app in the desktop menu; the AppImage root carries the
@@ -268,7 +268,7 @@ done
 rm -f "$ACTIVE_ASSET_LIST"
 
 echo "== bundling ELF dependencies =="
-LIBDIR="$OUT/usr/lib/gregos/fedora/lib"
+LIBDIR="$OUT/usr/lib/harpy/fedora/lib"
 install -d "$LIBDIR"
 
 # Move any package-installed /usr/lib64 libraries into the private lib dir;
@@ -315,7 +315,7 @@ add_lib() {
 # First collect the closure of every ELF in the payload. The extracted
 # Umbriel-Settings AppImage is self-contained (bundled Python, Qt, WebEngine),
 # so leave its tree untouched by the Fedora library closure patcher.
-mapfile -t ELFS < <(find "$OUT/usr" -path "$OUT/usr/lib/gregos/umbriel-settings" -prune -o -type f -exec sh -c '
+mapfile -t ELFS < <(find "$OUT/usr" -path "$OUT/usr/lib/harpy/umbriel-settings" -prune -o -type f -exec sh -c '
     for f do
         [ "$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d " \n")" = "7f454c46" ] && printf "%s\n" "$f"
     done' sh {} +)
@@ -334,7 +334,7 @@ patch_elf() {
     if ldd "$f" 2>&1 | grep -q 'not a dynamic executable\|statically linked'; then
         return 0
     fi
-    patchelf --set-rpath '/usr/lib/gregos/fedora/lib' "$f" >/dev/null 2>&1 || true
+    patchelf --set-rpath '/usr/lib/harpy/fedora/lib' "$f" >/dev/null 2>&1 || true
 }
 for f in "${ELFS[@]}"; do patch_elf "$f"; done
 while IFS= read -r -d '' f; do patch_elf "$f"; done < <(find "$LIBDIR" -type f -print0)

@@ -1,0 +1,23 @@
+# Managed by Harpy - system-wide Flatpak override.
+#
+# Flatpak apps do not inherit the Umbriel session environment. These variables
+# select the toolkits' built-in XKB compose contexts so dead keys / compose
+# sequences work in Flatpaks:
+#
+#   GTK_IM_MODULE=simple   GTK 4.20+ (GNOME 49+) no longer falls back to its
+#                          built-in dead-key/Compose handling on Wayland. The
+#                          "simple" context restores it, and it is compiled
+#                          into every GTK build, so it always works inside the
+#                          sandbox whatever runtime the app uses.
+#   QT_IM_MODULE=compose   Qt's built-in compose context; it must be in the
+#                          app's runtime. If it is missing, Qt logs a warning
+#                          and keeps its default input handling.
+#
+# Harpy ships no input-method daemon (iBus was removed: it was not effective
+# in the session). These variables only select local compose handling -
+# nothing starts or talks to a daemon.
+[Environment]
+GTK_IM_MODULE=simple
+QT_IM_MODULE=compose
+
+GSK_RENDERER=gl

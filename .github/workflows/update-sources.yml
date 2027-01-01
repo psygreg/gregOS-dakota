@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: gregos-dakota-upstream-updates
+  group: harpy-upstream-updates
   cancel-in-progress: false
 
 env:
@@ -107,7 +107,7 @@ jobs:
             exit 1
           fi
 
-      # Fails if an update would drop a gregOS customization, alter Nix /
+      # Fails if an update would drop a Harpy customization, alter Nix /
       # firmware behavior, or leave a junction/override/patch broken.
       - name: Check fork image invariants and validate
         if: ${{ !cancelled() }}

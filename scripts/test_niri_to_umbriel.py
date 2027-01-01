@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel"
+SCRIPT = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel"
 
 
 class NiriToUmbrielTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class NiriToUmbrielTests(unittest.TestCase):
     def test_translates_user_overrides(self) -> None:
         config = """
         include "/etc/niri/config.kdl"
-        include optional=true "gregos-display.kdl"
+        include optional=true "harpy-display.kdl"
         include "noctalia.kdl"
 
         debug {
@@ -96,7 +96,7 @@ class NiriToUmbrielTests(unittest.TestCase):
         }
         spawn-at-startup "niri-resume" "restore"
         """
-        result = self.translate(config, files={"gregos-display.kdl": "", "noctalia.kdl": ""})
+        result = self.translate(config, files={"harpy-display.kdl": "", "noctalia.kdl": ""})
         self.assertEqual(result.returncode, 0, result.stderr)
         data = tomllib.loads(result.output_text)
 
@@ -139,7 +139,7 @@ class NiriToUmbrielTests(unittest.TestCase):
 
     def test_optional_includes_survive_without_system_include(self) -> None:
         result = self.translate(
-            'include "noctalia.kdl"\ninclude optional=true "gregos-display.kdl"\n'
+            'include "noctalia.kdl"\ninclude optional=true "harpy-display.kdl"\n'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         data = tomllib.loads(result.output_text)
@@ -148,7 +148,7 @@ class NiriToUmbrielTests(unittest.TestCase):
             data["include"]["optional"]["files"],
             [
                 "~/.config/umbriel/noctalia.toml",
-                "~/.config/umbriel/gregos-display.toml",
+                "~/.config/umbriel/harpy-display.toml",
             ],
         )
 

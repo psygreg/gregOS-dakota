@@ -11,8 +11,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPAIR = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-repair"
-SEED = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed"
+REPAIR = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-repair"
+SEED = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-seed"
 
 
 class UmbrielConfigRepairTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class UmbrielConfigRepairTests(unittest.TestCase):
 [include.optional]
 files = [
   "~/.config/umbriel/noctalia.toml",
-  "~/.config/umbriel/gregos-display.toml",
+  "~/.config/umbriel/harpy-display.toml",
 ]
 [general]
 show_cheatsheet = false

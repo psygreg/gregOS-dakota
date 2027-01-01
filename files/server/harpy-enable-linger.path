@@ -1,0 +1,9 @@
+[Unit]
+Description=Enable systemd linger when local accounts change
+
+[Path]
+PathChanged=/etc/passwd
+Unit=harpy-enable-linger.service
+
+[Install]
+WantedBy=multi-user.target

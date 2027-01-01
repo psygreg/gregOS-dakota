@@ -9,12 +9,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/etc-users-merge"
+SCRIPT = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/etc-users-merge"
 
 
 class EtcUsersMergeTests(unittest.TestCase):
     def run_merge(self, prefix: Path) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, GREGOS_ETC_USERS_MERGE_PREFIX=str(prefix))
+        env = dict(os.environ, HARPY_ETC_USERS_MERGE_PREFIX=str(prefix))
         return subprocess.run([str(SCRIPT)], env=env, text=True, capture_output=True)
 
     def test_appends_missing_entries_and_preserves_local_data(self) -> None:
@@ -30,7 +30,7 @@ class EtcUsersMergeTests(unittest.TestCase):
             (root / "usr/etc/passwd").write_text(
                 "root:x:0:0::/root:/bin/bash\n"
                 "systemd-resolve:x:990:989::/:/sbin/nologin\n"
-                "greeter:x:957:957::/var/lib/gregos-greeter:/bin/bash\n",
+                "greeter:x:957:957::/var/lib/harpy-greeter:/bin/bash\n",
                 encoding="utf-8",
             )
             (root / "etc/group").write_text(
@@ -54,7 +54,7 @@ class EtcUsersMergeTests(unittest.TestCase):
             passwd = (root / "etc/passwd").read_text(encoding="utf-8")
             self.assertIn("psygreg:x:1000:1000::/home/psygreg:/bin/bash", passwd)
             self.assertIn("systemd-resolve:x:990:989::/:/sbin/nologin", passwd)
-            self.assertIn("greeter:x:957:957::/var/lib/gregos-greeter:/bin/bash", passwd)
+            self.assertIn("greeter:x:957:957::/var/lib/harpy-greeter:/bin/bash", passwd)
             self.assertEqual(passwd.count("root:x:0:0::/root:/bin/bash"), 1)
             group = (root / "etc/group").read_text(encoding="utf-8")
             self.assertIn("wheel:x:10:psygreg", group)

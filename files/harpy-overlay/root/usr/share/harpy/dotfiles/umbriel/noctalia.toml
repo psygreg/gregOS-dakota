@@ -1,0 +1,3 @@
+# Managed by Harpy. The shipped default stays empty on purpose: Umbriel uses
+# its stock colors until the user picks a theme in Noctalia, whose Umbriel
+# template writes the active palette to this file in the user's config.

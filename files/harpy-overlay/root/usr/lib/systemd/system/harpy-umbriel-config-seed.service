@@ -1,0 +1,17 @@
+[Unit]
+Description=Seed Harpy user configuration (Umbriel, Noctalia)
+Documentation=https://github.com/psygreg/harpy
+ConditionPathExists=/usr/share/harpy/umbriel/config.toml
+# Users' configs live on the separate /home mount; skip the early boot window
+# where /home still resolves to the read-only composefs root.
+After=ostree-remount.service local-fs.target
+RequiresMountsFor=/home
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/libexec/harpy/umbriel-config-seed
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target

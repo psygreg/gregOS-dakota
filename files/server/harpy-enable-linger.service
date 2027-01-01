@@ -1,0 +1,10 @@
+[Unit]
+Description=Enable systemd linger for local users
+Documentation=https://github.com/psygreg/harpy
+After=systemd-logind.service local-fs.target
+Wants=systemd-logind.service
+ConditionPathExists=/etc/passwd
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/harpy/enable-linger

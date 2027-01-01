@@ -1,4 +1,4 @@
-# gregOS Dakota architecture
+# Harpy architecture
 
 This repository is a BuildStream fork of `projectbluefin/dakota` at the
 upstream `testing` snapshot matching the pinned signed boot image digests in
@@ -18,23 +18,23 @@ oci/bluefin.bst (script)
 │   │       │   ├── gnome-build-meta.bst:core/meta-gnome-core-apps.bst override (nautilus, gnome-disk-utility only)
 │   │       │   ├── gaming/deps.bst (Dakota gaming stack)
 │   │       │   ├── bluefin-nvidia/nvidia-drivers.bst userspace only (NVIDIA variant)
-│   │       │   ├── gregos/userspace-payload.bst (generated local source)
-│   │       │   └── gregos/overlay.bst (system_files/dotfiles/PAM/units/kargs)
+│   │       │   ├── harpy/userspace-payload.bst (generated local source)
+│   │       │   └── harpy/overlay.bst (system_files/dotfiles/PAM/units/kargs)
 │   │       └── ...
 │   └── oci/chunkah/bluefin.bst ownership sidecar
 └── oci/layers/boot.bst (boot layer script + include/boot-layer.yml verification)
-    └── oci/layers/boot-stack.bst -> gregos/pinned-boot.bst
+    └── oci/layers/boot-stack.bst -> harpy/pinned-boot.bst
         (byte-for-byte upstream signed kernel/modules/initramfs/EFI/cert/lockdown)
 
 oci/bluefin-nvidia.bst
 └── oci/layers/bluefin-nvidia-boot.bst
-    └── oci/layers/bluefin-nvidia-boot-stack.bst -> gregos/pinned-boot-nvidia.bst
+    └── oci/layers/bluefin-nvidia-boot-stack.bst -> harpy/pinned-boot-nvidia.bst
 ```
 
 The gaming stack ships gamescope, 32-bit host graphics libraries, controller
 rules and Gaming Mode scaffolding, but intentionally does not ship Steam:
 users install Steam optionally through Home Manager (`pkgs.steam`), Flatpak
-or Snap. `gregos-steam-presence-sync` exposes the Gaming Mode login session
+or Snap. `harpy-steam-presence-sync` exposes the Gaming Mode login session
 only while a Steam install is found and manages the Flatpak Steam shim, and
 `gaming-mode` resolves the user's Steam at session start (falling back to
 Umbriel if it disappeared); the greeter defaults to Umbriel, so Gaming Mode is
@@ -51,9 +51,9 @@ The boot layer is a separate OCI top layer; `oci/bluefin-base.bst` and
 which our populated payload does not violate.
 
 Server variants are the same graph built with `-o server true`: the `server`
-option adds `gregos/docker.bst` plus `iptables` to `bluefin/deps.bst`,
-`gregos/server-config.bst` for the Tailscale SSH firewall zone (tailscale0
-SSH-only, full access from LAN/loopback), enabled sshd and user linger, selects the `gregos-dakota-server`/`gregos-dakota-server-nvidia`
+option adds `harpy/docker.bst` plus `iptables` to `bluefin/deps.bst`,
+`harpy/server-config.bst` for the Tailscale SSH firewall zone (tailscale0
+SSH-only, full access from LAN/loopback), enabled sshd and user linger, selects the `harpy-server`/`harpy-server-nvidia`
 image/os-release repo names, and makes `setup-image.sh` keep only the basic
 app/Flatpak set and enable the Docker units. The desktop images are unchanged
 when `server` is false.
@@ -82,7 +82,7 @@ well-known list. As of the pinned upstream build, Dakota's key is still
 
 Because the self-hosted target has 4 GB RAM and few cores, and because the
 Dakota base has no RPM/dnf, `scripts/build-userspace-payload.sh` assembles the
-gregOS-specific userspace in a throwaway latest-stable Fedora container
+Harpy-specific userspace in a throwaway latest-stable Fedora container
 (`fedora:latest`, refreshed with `podman pull` on every run):
 
 - umbriel (Terra) with xdg-desktop-portal-umbriel, Noctalia + Noctalia Greeter
@@ -90,7 +90,7 @@ gregOS-specific userspace in a throwaway latest-stable Fedora container
 - snapd, squashfuse, busybox, Nix 2.35
 - LinuxToys RPM, umbriel-resume, latencydevil, JetBrainsMono Nerd Font, starship
 - sloth-bash defaults and Umbriel-Settings (extracted AppImage)
-- private ELF closure at `/usr/lib/gregos/fedora/lib` with patched RPATH,
+- private ELF closure at `/usr/lib/harpy/fedora/lib` with patched RPATH,
   excluding glibc, the graphics stack, PAM and systemd/udev so the applications
   use Dakota's running GPU/PAM/session stack
 
@@ -101,19 +101,19 @@ starting BuildStream and the cleanup step removes it after export.
 ## Runtime setup (`setup-image.sh`)
 
 `bluefin-base.bst` and `bluefin-nvidia-base.bst` run
-`/layer/usr/share/gregos/setup-image.sh` before `prepare-image.sh`:
+`/layer/usr/share/harpy/setup-image.sh` before `prepare-image.sh`:
 
 - installs Umbriel/Noctalia dotfiles into `/etc/xdg/umbriel`,
-  `/usr/share/gregos` and `/etc/skel`; `etc/xdg-desktop-portal/umbriel-portals.conf`
+  `/usr/share/harpy` and `/etc/skel`; `etc/xdg-desktop-portal/umbriel-portals.conf`
   overrides the backend list so `AppChooser` and `Settings` come from the GNOME
   portal backend (the FDSDK GTK backend lacks both, which otherwise hides the
-  `OpenURI` and `Settings` portals entirely); `gregos-umbriel-config-seed` seeds
+  `OpenURI` and `Settings` portals entirely); `harpy-umbriel-config-seed` seeds
   existing homes and translates existing `~/.config/niri/config.kdl` files
-  through `gregos-niri-to-umbriel` so users switching from the previous niri
+  through `harpy-niri-to-umbriel` so users switching from the previous niri
   image keep their layout, keybinds and rules
 - installs password-only `greetd` and `login` PAM stacks with `pam_oo7`
-- enables gregOS/Nix/Snap/greetd/oo7 units via image-owned `/etc` symlinks;
-  `gregos-etc-users-merge.service` appends service accounts missing from
+- enables Harpy/Nix/Snap/greetd/oo7 units via image-owned `/etc` symlinks;
+  `harpy-etc-users-merge.service` appends service accounts missing from
   `/etc` after a bootc switch from another image (bootc preserves modified
   `/etc/passwd`/`/etc/group`), ordered after `ostree-remount.service` and
   `local-fs.target` and before tmpfiles/sysinit and the early units that
@@ -123,9 +123,9 @@ starting BuildStream and the cleanup step removes it after export.
   `home.mount`/`var.mount`); it drops a marker rule under `/run/udev/rules.d` and
   reloads/retriggers udev so device nodes get the service groups (udevd
   resolves `GROUP=` at rule parse time and keeps its ruleset unless a rule
-  file changes). `60-gregos-drm-permissions.rules` sets renderD* `MODE=0666`
+  file changes). `60-harpy-drm-permissions.rules` sets renderD* `MODE=0666`
   without a group token so GPU render nodes stay usable even if the merge is
-  skipped or runs late. `gregos-vconsole-migrate.service` moves a
+  skipped or runs late. `harpy-vconsole-migrate.service` moves a
   machine-local `vconsole.keymap=` kernel argument into `/etc/vconsole.conf`
   and out of the BLS entries, because the pinned upstream initramfs ships
   only `us.map.gz` and fails in the initrd for any other cmdline keymap; and
@@ -153,7 +153,7 @@ starting BuildStream and the cleanup step removes it after export.
   masks `nix-daemon.socket`, configures Nix include/cert vars and `/etc/zoneinfo`
 - rewrites the Fedora noctalia-greeter tmpfiles/PAM conflict, sets `/snap`
   symlink and snap-confine setuid fallback
-- removes the base `20-zswap.toml` karg; our `20-gregos-zswap.toml` sets zswap
+- removes the base `20-zswap.toml` karg; our `20-harpy-zswap.toml` sets zswap
   without the removed kernel 7.x `zpool` parameter
 - `xdg-document-portal.service` exits by design (status 21) when its FUSE mount
   at `/run/user/$UID/doc` disappears; the shipped unit has no `Restart=`, so a
@@ -167,7 +167,7 @@ starting BuildStream and the cleanup step removes it after export.
   (otherwise Umbriel reports an include cycle/duplicate for
   `~/.config/umbriel/noctalia.toml`); `umbriel-config-repair` removes the
   duplicate entries from configs written by earlier images during
-  `gregos-umbriel-config-seed`
+  `harpy-umbriel-config-seed`
 - removes the unwanted Flatpak preinstall files (Firefox, Mission Center,
   Bazaar, DistroShelf and the gaming-only entries; `flatpak preinstall` sync
   uninstalls dropped apps on existing systems) and leaves the Helium/Resources
@@ -181,7 +181,7 @@ starting BuildStream and the cleanup step removes it after export.
 `project.conf` keeps the upstream project name, options, junctions and
 read-only artifact/source servers, so unchanged upstream elements resolve from
 the public Bluefin/GBM/FDSDK caches. Custom elements are in
-`elements/gregos/`. `.github/workflows/build.yml` runs on `[self-hosted]` on
+`elements/harpy/`. `.github/workflows/build.yml` runs on `[self-hosted]` on
 the Tuesday schedule, uses `ci/buildstream.conf` (one builder, one job per
 element, no build trees), builds the desktop and server variants for AMD/Intel
 and NVIDIA in one session, exports them, chunkifies and lints sequentially,
@@ -198,6 +198,10 @@ file) persists across runs:
   build the prune step keeps only artifact refs for the current default and
   NVIDIA graphs, preserves all source metadata, and deletes stale artifact refs
   plus CAS blobs unreachable from the kept refs.
+- `permacache/containers` — rootful Podman storage for the builder (reuses the
+  bst2 and Fedora payload images; build images are pruned after each run).
+- `permacache/scratch` — transient chunkify and pipeline scratch, cleaned after
+  each run.
 - `permacache/boot/<variant>/<key>` — extracted upstream signed boot roots keyed
   by pinned image digest; when a pin is unchanged the script restores from this
   cache instead of pulling the ~10 GB image, and when a pin changes it updates
@@ -209,10 +213,7 @@ file) persists across runs:
   tracked in an active list; superseded downloads are deleted automatically
   after a successful payload build.
 
-Rootful Podman storage and chunkify scratch live on the Docker host's local
-filesystem at `/var/home/psygreg/.cache/gregos-runner/{containers,work}` rather
-than on the SMB/CIFS hdd1 share: CIFS rounds nanosecond mtimes (for example
-`123456789` ns to `123456700` ns), which makes the exact `os-release` metadata
-check in `scripts/ownership_metadata.py` reject an otherwise valid export. The
-local container store keeps reusable base images across runs; its build images
-are pruned and the scratch directory is emptied after each run.
+`/permacache` lives on the runner's data disk. The workflow mounts its
+`containers/` and `scratch/` subdirectories into the builder as
+`/var/lib/containers` and `/var/tmp`, keeping image layers, overlay copy-ups and
+OCI output off the build host's small OS SSD.

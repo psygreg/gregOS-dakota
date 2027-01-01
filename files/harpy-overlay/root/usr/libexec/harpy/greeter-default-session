@@ -1,0 +1,48 @@
+#!/usr/bin/python3
+"""Ensure Noctalia Greeter defaults to Umbriel unless explicitly configured."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+DEFAULT_SESSION = "Umbriel"
+
+
+def ensure_default(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, line in enumerate(lines) if line.strip() == "[session]"), None)
+    if start is None:
+        separator = "" if not text or text.endswith("\n") else "\n"
+        updated = f'{text}{separator}\n[session]\ndefault = "{DEFAULT_SESSION}"\n'
+    else:
+        end = len(lines)
+        for i in range(start + 1, len(lines)):
+            if lines[i].lstrip().startswith("["):
+                end = i
+                break
+        if any(re.match(r"\s*default\s*=", lines[i]) for i in range(start + 1, end)):
+            return False
+        lines.insert(start + 1, f'default = "{DEFAULT_SESSION}"\n')
+        updated = "".join(lines)
+    temporary = path.with_name(f"{path.name}.tmp.{os.getpid()}")
+    temporary.write_text(updated, encoding="utf-8")
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+    return True
+
+
+def main(argv: list[str]) -> int:
+    path = Path(argv[1] if len(argv) > 1 else "/var/lib/noctalia-greeter/greeter.toml")
+    if ensure_default(path):
+        print(f"harpy-greeter-default-session: set [session] default = {DEFAULT_SESSION}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

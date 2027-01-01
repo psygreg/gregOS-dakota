@@ -1,0 +1,138 @@
+#!/usr/bin/python3
+"""Repair duplicate optional includes in a user Umbriel configuration.
+
+A translated ~/.config/umbriel/config.toml includes the image-managed
+/etc/xdg/umbriel/config.toml, which itself includes the per-user
+noctalia.toml and harpy-display.toml optional layers. Older translator output
+also listed those same optional files directly, making Umbriel warn:
+
+    include cycle or duplicate skipped ~/.config/umbriel/noctalia.toml
+
+The translator no longer emits the duplicate entries; this helper repairs
+configs written by earlier images without touching user overrides or other
+include entries.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+import tomllib
+
+
+def _string_list(raw: str) -> list[str] | None:
+    try:
+        parsed = tomllib.loads(f"files = {raw}")["files"]
+    except tomllib.TOMLDecodeError:
+        return None
+    if not isinstance(parsed, list) or not all(isinstance(x, str) for x in parsed):
+        return None
+    return parsed
+
+
+def _format_list(items: list[str]) -> str:
+    if len(items) <= 1:
+        return "[" + ", ".join('"' + item.replace("\\", "\\\\").replace('"', '\\"') + '"' for item in items) + "]"
+    body = ",\n".join(f'  "{item}"' for item in items)
+    return "[\n" + body + ",\n]"
+
+
+def repair(config: Path, system_config: Path) -> bool:
+    text = config.read_text(encoding="utf-8")
+    try:
+        user = tomllib.loads(text)
+        system = tomllib.loads(system_config.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        print(f"umbriel-config-repair: skipped {config}: {error}", file=sys.stderr)
+        return False
+
+    def flatten(value: object) -> list[str]:
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str)]
+        return []
+
+    user_includes = flatten(user.get("include", {}).get("files", []))
+    if (
+        "/etc/xdg/umbriel/config.toml" not in user_includes
+        and str(system_config) not in user_includes
+    ):
+        return False
+    system_optional = set(flatten(system.get("include", {}).get("optional", {}).get("files", [])))
+    if not system_optional:
+        return False
+
+    # Locate the [include.optional] section and its files assignment in the raw
+    # text so comments and unrelated sections stay byte-for-byte unchanged.
+    section_match = re.search(r"(?ms)^[ \t]*\[include\.optional\][ \t]*\n", text)
+    if not section_match:
+        return False
+    section_start = section_match.start()
+    next_header = re.search(r"(?m)^[ \t]*\[", text[section_match.end():])
+    section_end = (
+        section_match.end() + next_header.start() if next_header else len(text)
+    )
+    section = text[section_start:section_end]
+    files_match = re.search(r"(?ms)^[ \t]*files[ \t]*=[ \t]*(\[.*?\])[ \t]*(?:#.*)?$", section)
+    if not files_match:
+        return False
+    optional = _string_list(files_match.group(1))
+    if optional is None:
+        return False
+    remaining = [path for path in optional if path not in system_optional]
+    if remaining == optional:
+        return False
+
+    if remaining:
+        replacement = files_match.group(0)
+        array_text = _format_list(remaining)
+        replacement = (
+            replacement[: files_match.start(1) - files_match.start()]
+            + array_text
+            + replacement[files_match.end(1) - files_match.start():]
+        )
+        new_section = section[: files_match.start()] + replacement + section[files_match.end():]
+    else:
+        new_section = ""
+    new_text = text[:section_start] + new_section + text[section_end:]
+    if new_text == text:
+        return False
+    config_display = config.stat()
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=config.parent, delete=False
+    ) as handle:
+        handle.write(new_text)
+        temporary = Path(handle.name)
+    try:
+        temporary.chmod(config_display.st_mode & 0o777)
+        try:
+            os.chown(temporary, config_display.st_uid, config_display.st_gid)
+        except PermissionError:
+            pass
+        temporary.replace(config)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+    return True
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument(
+        "--system-config",
+        type=Path,
+        default=Path("/etc/xdg/umbriel/config.toml"),
+    )
+    args = parser.parse_args()
+    if not args.config.is_file():
+        return 0
+    repair(args.config, args.system_config)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

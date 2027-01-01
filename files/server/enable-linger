@@ -3,10 +3,10 @@
 # services (including rootless containers) start at boot without a login.
 set -euo pipefail
 
-passwd_file="${GREGOS_PASSWD_FILE:-/etc/passwd}"
-linger_dir="${GREGOS_LINGER_DIR:-/var/lib/systemd/linger}"
-loginctl_bin="${GREGOS_LOGINCTL:-/usr/bin/loginctl}"
-systemctl_bin="${GREGOS_SYSTEMCTL:-/usr/bin/systemctl}"
+passwd_file="${HARPY_PASSWD_FILE:-/etc/passwd}"
+linger_dir="${HARPY_LINGER_DIR:-/var/lib/systemd/linger}"
+loginctl_bin="${HARPY_LOGINCTL:-/usr/bin/loginctl}"
+systemctl_bin="${HARPY_SYSTEMCTL:-/usr/bin/systemctl}"
 
 mkdir -p "$linger_dir"
 

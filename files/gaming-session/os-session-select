@@ -41,7 +41,7 @@ if [ "$target" = "$current" ]; then
     exit 0
 fi
 
-# Leaving Gaming Mode on gregOS: greetd/Noctalia Greeter has no passwordless
+# Leaving Gaming Mode on Harpy: greetd/Noctalia Greeter has no passwordless
 # timed login. Ending the Steam client stops gamescope-session-plus and
 # returns to the greeter, which defaults to Umbriel (greeter.toml).
 if [ "$current" = gamescope-session-steam ]; then

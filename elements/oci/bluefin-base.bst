@@ -35,20 +35,20 @@ variables:
   sysroot-seed: b57666f6-0fe5-4310-adff-f256936d164d
   # Baked into org.opencontainers.image.ref.name: the `bootc upgrade`
   # origin. Gaming gets its own repo since tags are release channels.
-  image-repo: gregos-dakota
+  image-repo: harpy
   # Passed to setup-image.sh (desktop vs server app set and Docker units).
-  gregos-variant: default
+  harpy-variant: default
   ownership-variant: default
   (?):
   - gaming == true:
       ownership-variant: gaming
   - server == true:
-      image-repo: gregos-dakota-server
-      gregos-variant: server
+      image-repo: harpy-server
+      harpy-variant: server
       ownership-variant: server
   - server == true and gaming == true:
-      image-repo: gregos-dakota-server
-      gregos-variant: server
+      image-repo: harpy-server
+      harpy-variant: server
       ownership-variant: server-gaming
 
 config:
@@ -59,7 +59,7 @@ config:
         --root /layer --basis /ownership/ownership/basis.json
 
     - |
-      bash /layer/usr/share/gregos/setup-image.sh /layer %{gregos-variant}
+      bash /layer/usr/share/harpy/setup-image.sh /layer %{harpy-variant}
 
     - |
       prepare-image.sh \
@@ -136,12 +136,12 @@ config:
         config:
           Labels:
             'com.github.containers.toolbox': 'true'
-            'org.opencontainers.image.title': 'gregOS Dakota'
+            'org.opencontainers.image.title': 'Harpy'
             'org.opencontainers.image.description': 'A custom Umbriel + Noctalia desktop image built on Bluefin Dakota'
             'org.opencontainers.image.vendor': 'psygreg'
             'org.opencontainers.image.licenses': 'Apache-2.0'
-            'org.opencontainers.image.url': 'https://github.com/psygreg/gregOS-dakota'
-            'org.opencontainers.image.source': 'https://github.com/psygreg/gregOS-dakota'
+            'org.opencontainers.image.url': 'https://github.com/psygreg/harpy'
+            'org.opencontainers.image.source': 'https://github.com/psygreg/harpy'
             'containers.bootc': '1'
         index-annotations:
           'org.opencontainers.image.ref.name': 'ghcr.io/psygreg/%{image-repo}:latest'

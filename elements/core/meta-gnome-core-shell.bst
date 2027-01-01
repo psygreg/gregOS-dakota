@@ -1,4 +1,4 @@
-# gregOS: minimal replacement for GNOME's shell meta stack. Nautilus and
+# Harpy: minimal replacement for GNOME's shell meta stack. Nautilus and
 # gnome-disk-utility come from core/meta-gnome-core-apps.bst; this keeps the
 # desktop libraries they need without gdm, gnome-shell, mutter or
 # gnome-session.

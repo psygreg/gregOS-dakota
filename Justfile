@@ -4,10 +4,10 @@ default:
     @just --list
 
 # ── Configuration ─────────────────────────────────────────────────────
-export image_name := env("BUILD_IMAGE_NAME", "gregos-dakota")
+export image_name := env("BUILD_IMAGE_NAME", "harpy")
 export image_tag := env("BUILD_IMAGE_TAG", "latest")
 
-# gregOS Dakota always starts from the gaming stack (OGC kernel, 32-bit
+# Harpy always starts from the gaming stack (OGC kernel, 32-bit
 # libraries, gamescope). Keep the option explicit for BuildStream cache keys.
 export gaming := env("BUILD_GAMING", "true")
 # Server variants add Docker and strip desktop-only Flatpak apps. Enable with
@@ -182,21 +182,21 @@ update-boot:
 fetch-boot:
     bash scripts/fetch-upstream-boot.sh
 
-# Rebuild the gregOS userspace payload (latest stable Fedora container) into
-# files/gregos-payload/root. Run before a local `just build`.
+# Rebuild the Harpy userspace payload (latest stable Fedora container) into
+# files/harpy-payload/root. Run before a local `just build`.
 [group('dev')]
 payload:
     bash scripts/build-userspace-payload.sh
 
-# Complete offline validation gate for gregOS Dakota developers and CI.
+# Complete offline validation gate for Harpy developers and CI.
 [group('dev')]
 validate:
-    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py scripts/update_upstream_boot.py scripts/check_image_invariants.py scripts/ci_tee.py files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate files/gregos-overlay/root/usr/libexec/gregos/console-shim files/gregos-overlay/root/usr/libexec/gregos/niri-to-umbriel files/gregos-overlay/root/usr/libexec/gregos/umbriel-display-setup files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-repair files/gregos-overlay/root/usr/libexec/gregos/greeter-default-session
+    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py scripts/update_upstream_boot.py scripts/check_image_invariants.py scripts/ci_tee.py files/harpy-overlay/root/usr/libexec/harpy/vconsole-karg-migrate files/harpy-overlay/root/usr/libexec/harpy/console-shim files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel files/harpy-overlay/root/usr/libexec/harpy/umbriel-display-setup files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-repair files/harpy-overlay/root/usr/libexec/harpy/greeter-default-session
     bash -n scripts/fetch-upstream-boot.sh scripts/build-userspace-payload.sh scripts/payload-inner.sh
-    bash -n files/gregos-overlay/root/usr/share/gregos/setup-image.sh
-    bash -n files/gregos-overlay/root/usr/libexec/gregos/etc-users-merge files/gregos-overlay/root/usr/libexec/gregos/nix-graphics files/gregos-overlay/root/usr/libexec/gregos/nix-graphics-generate
-    bash -n files/gregos-overlay/root/usr/libexec/gregos/umbriel-config-seed files/gregos-overlay/root/usr/libexec/gregos/umbriel-session-scope
-    bash -n files/gregos-overlay/root/usr/libexec/gregos/steam-presence-sync files/gregos-overlay/root/usr/libexec/gregos/gaming-mode files/gaming-session/os-session-select
+    bash -n files/harpy-overlay/root/usr/share/harpy/setup-image.sh
+    bash -n files/harpy-overlay/root/usr/libexec/harpy/etc-users-merge files/harpy-overlay/root/usr/libexec/harpy/nix-graphics files/harpy-overlay/root/usr/libexec/harpy/nix-graphics-generate
+    bash -n files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-seed files/harpy-overlay/root/usr/libexec/harpy/umbriel-session-scope
+    bash -n files/harpy-overlay/root/usr/libexec/harpy/steam-presence-sync files/harpy-overlay/root/usr/libexec/harpy/gaming-mode files/gaming-session/os-session-select
     bash -n files/secure-boot/dakota-secure-boot
     bash -n files/var-home-compat-links/bluefin-var-home-compat-links
     python3 scripts/check_image_invariants.py
@@ -205,7 +205,7 @@ validate:
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
     BUILD_SERVER=true just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     BUILD_SERVER=true just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
-    echo "gregOS Dakota validation passed"
+    echo "Harpy validation passed"
 
 # Usage: just release [--apply] [sha=<full-40-character-SHA>]
 # sha= is a recovery override and bypasses the successful-publish-run lookup.
@@ -352,8 +352,8 @@ export variant="default":
     # Retry briefly: the desktop and server exports share the rootful podman
     # store, and a concurrent buildah container can make this best-effort
     # cleanup fail with "image is in use by a container". The image is
-    # dangling either way and the pipeline's later `podman image prune -f`
-    # removes it, so keep the race out of the build log.
+    # dangling either way and the workflow's post-pipeline prune removes it,
+    # so keep the race out of the build log.
     for _ in 1 2 3; do
         $SUDO_CMD podman rmi "$IMAGE_ID" >/dev/null 2>&1 && break
         sleep 2
@@ -730,7 +730,13 @@ chunkify image_ref:
                 fi
             done
             if [ -n "$LOWER" ]; then
-                $SUDO_CMD podman image umount "$IMAGE_ID" >/dev/null || { [ "$status" -ne 0 ] || status=1; }
+                # A concurrent prune of the dangling source image must not turn
+                # a successful chunkify into a failure.
+                if ! $SUDO_CMD podman image umount "$IMAGE_ID" >/dev/null 2>&1; then
+                    if $SUDO_CMD podman image exists "$IMAGE_ID" >/dev/null 2>&1; then
+                        [ "$status" -ne 0 ] || status=1
+                    fi
+                fi
             fi
             if [ -n "$OLD_IMAGE_ID" ]; then
                 $SUDO_CMD podman rmi -f "$OLD_IMAGE_ID" >/dev/null 2>&1 || true
@@ -758,9 +764,8 @@ chunkify image_ref:
 
     # Pick disk-backed scratch with room for both overlay copy-ups and the
     # uncompressed OCI directory (roughly another image-sized allocation).
-    # Overlay copy-ups stay on a local real filesystem (btrfs podman storage)
-    # because mix-mounted overlayfs/SMB upper layers are unreliable; the large
-    # OCI output can live on the large SMB/CIFS workspace mount.
+    # CI binds /var/lib/containers and /var/tmp to the runner's data-disk
+    # /permacache/{containers,scratch}; local builds use these host paths.
     _OVERLAY_TMPDIR="/var/lib/containers"
     if [ ! -d "$_OVERLAY_TMPDIR" ]; then
         _OVERLAY_TMPDIR="/var/tmp"
@@ -777,8 +782,8 @@ chunkify image_ref:
     echo "==> output tmpdir: ${_OUTPUT_TMPDIR} ($(df -h --output=avail "${_OUTPUT_TMPDIR}" | tail -1 | tr -d ' ') free)"
     # Allocate as root: the candidates can be root-owned (/var/lib/containers),
     # and only root uses these directories (overlay mount, chunkah, podman pull).
-    UPPER=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" gregos-chunkify-XXXXXX); WORK=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" gregos-chunkify-XXXXXX); MERGED=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" gregos-chunkify-XXXXXX)
-    OUTPUT_DIR=$($SUDO_CMD mktemp -d -p "$_OUTPUT_TMPDIR" gregos-chunkify-XXXXXX)
+    UPPER=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" harpy-chunkify-XXXXXX); WORK=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" harpy-chunkify-XXXXXX); MERGED=$($SUDO_CMD mktemp -d -p "$_OVERLAY_TMPDIR" harpy-chunkify-XXXXXX)
+    OUTPUT_DIR=$($SUDO_CMD mktemp -d -p "$_OUTPUT_TMPDIR" harpy-chunkify-XXXXXX)
     $SUDO_CMD chmod 755 "$UPPER" "$WORK" "$MERGED"
     if ! $SUDO_CMD mount -t overlay overlay \
         -o "lowerdir=${LOWER},upperdir=${UPPER},workdir=${WORK}" \

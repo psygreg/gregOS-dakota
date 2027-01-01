@@ -23,7 +23,7 @@ depends:
 
   # 32-bit host graphics/runtime slice (Mesa GL/Vulkan, GLVND, X11, audio,
   # SDL and GTK2 compatibility). It contains no Steam binaries; it feeds
-  # gregos-nix-graphics' /run/opengl-driver-32 bundle and 32-bit games,
+  # harpy-nix-graphics' /run/opengl-driver-32 bundle and 32-bit games,
   # including a Nix-installed Steam client.
   - gaming/steam-libs-i686.bst
 

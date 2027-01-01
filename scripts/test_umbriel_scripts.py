@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DISPLAY_SCRIPT = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/umbriel-display-setup"
-CLAMSHELL_SCRIPT = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/clamshell"
+DISPLAY_SCRIPT = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/umbriel-display-setup"
+CLAMSHELL_SCRIPT = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/clamshell"
 
 
 def load_module(name: str, path: Path):
@@ -29,8 +29,8 @@ def load_module(name: str, path: Path):
 class UmbrielDisplaySetupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.display = load_module("gregos_umbriel_display_setup", DISPLAY_SCRIPT)
-        cls.clamshell = load_module("gregos_umbriel_clamshell", CLAMSHELL_SCRIPT)
+        cls.display = load_module("harpy_umbriel_display_setup", DISPLAY_SCRIPT)
+        cls.clamshell = load_module("harpy_umbriel_clamshell", CLAMSHELL_SCRIPT)
 
     def test_picks_highest_refresh_of_preferred_resolution(self) -> None:
         output = {

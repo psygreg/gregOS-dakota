@@ -9,12 +9,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/vconsole-karg-migrate"
+SCRIPT = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/vconsole-karg-migrate"
 
 
 class VconsoleKargMigrateTests(unittest.TestCase):
     def run_migration(self, root: Path) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, GREGOS_VSCONSOLE_MIGRATE_PREFIX=str(root))
+        env = dict(os.environ, HARPY_VSCONSOLE_MIGRATE_PREFIX=str(root))
         return subprocess.run([str(SCRIPT)], env=env, text=True, capture_output=True)
 
     def make_tree(self, root: Path, cmdline: str, vconsole: str, entries: dict[str, str]) -> None:
@@ -38,7 +38,7 @@ class VconsoleKargMigrateTests(unittest.TestCase):
                 'KEYMAP="br"\nFONT="eurlatgr"\n',
                 {
                     "ostree-0.conf": (
-                        "title gregOS Dakota (ostree:0)\n"
+                        "title Harpy (ostree:0)\n"
                         "version 2\n"
                         "options ostree=/ostree/boot.0/default/hash/0 "
                         "vconsole.keymap=br rhgb quiet\n"
@@ -59,7 +59,7 @@ class VconsoleKargMigrateTests(unittest.TestCase):
             first = (root / "boot/loader/entries/ostree-0.conf").read_text(encoding="utf-8")
             self.assertNotIn("vconsole.keymap", first)
             self.assertIn("options ostree=/ostree/boot.0/default/hash/0 rhgb quiet\n", first)
-            self.assertIn("title gregOS Dakota (ostree:0)\n", first)
+            self.assertIn("title Harpy (ostree:0)\n", first)
             second = (root / "boot/loader/entries/ostree-1.conf").read_text(encoding="utf-8")
             self.assertIn("options ostree=/ostree/boot.0/default/old/0 loglevel=3\n", second)
 

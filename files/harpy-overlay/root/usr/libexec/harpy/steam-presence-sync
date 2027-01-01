@@ -1,0 +1,136 @@
+#!/bin/bash
+# Keep the Gaming Mode login entry and the Flatpak Steam shim in sync with
+# installed Steam copies. The Noctalia greeter scans /usr/local/share before
+# /usr/share and ignores TryExec, so the visible session entry lives there and
+# is only written when a real Steam is available (native, Nix profile, Flatpak
+# or Snap). The Flatpak shim exists only while com.valve.Steam is installed.
+#
+# HARPY_STEAM_PRESENCE_ROOT prefixes every path for tests.
+
+set -euo pipefail
+
+root="${HARPY_STEAM_PRESENCE_ROOT:-}"
+hidden_desktop="${root}/usr/share/wayland-sessions/gamescope-session-steam.desktop"
+visible_dir="${root}/usr/local/share/wayland-sessions"
+visible_desktop="${visible_dir}/gamescope-session-steam.desktop"
+shim_dir="${root}/usr/local/bin"
+shim="${shim_dir}/steam"
+VISIBLE_MARKER="# Managed by harpy-steam-presence-sync"
+SHIM_MARKER="# harpy-steam-presence-sync: Flatpak Steam shim"
+
+remove_managed() {
+    local file="$1" marker="$2"
+    if [[ -f "$file" ]] && grep -qxF "$marker" "$file"; then
+        rm -f -- "$file"
+        return 0
+    fi
+    return 1
+}
+
+if [[ ! -f "$hidden_desktop" ]]; then
+    # Non-gaming image: clean up anything an earlier image left behind.
+    remove_managed "$visible_desktop" "$VISIBLE_MARKER" || true
+    remove_managed "$shim" "$SHIM_MARKER" || true
+    exit 0
+fi
+
+shopt -s nullglob
+user_homes=()
+for home in "${root}"/home/*/; do
+    home="${home%/}"
+    [[ "${home##*/}" == "lost+found" ]] && continue
+    user_homes+=("$home")
+done
+
+nix_steam=false
+for home in "${user_homes[@]}"; do
+    if [[ -x "${home}/.nix-profile/bin/steam" \
+          || -x "${home}/.local/state/nix/profiles/profile/bin/steam" ]]; then
+        nix_steam=true
+        break
+    fi
+done
+if [[ -x "${root}/nix/var/nix/profiles/default/bin/steam" ]]; then
+    nix_steam=true
+fi
+
+native_steam=false
+[[ -x "${root}/usr/bin/steam" ]] && native_steam=true
+
+flatpak_steam=false
+if [[ -e "${root}/var/lib/flatpak/exports/bin/com.valve.Steam" \
+      || -d "${root}/var/lib/flatpak/app/com.valve.Steam/current/active" ]]; then
+    flatpak_steam=true
+else
+    for home in "${user_homes[@]}"; do
+        if [[ -e "${home}/.local/share/flatpak/exports/bin/com.valve.Steam" \
+              || -d "${home}/.local/share/flatpak/app/com.valve.Steam/current/active" ]]; then
+            flatpak_steam=true
+            break
+        fi
+    done
+fi
+
+# Snap installs /snap/bin/steam -> /var/lib/snapd/snap/bin/steam directly, so
+# it needs no shim; the session wrapper adds both directories to PATH.
+snap_steam=false
+if [[ -x "${root}/snap/bin/steam" \
+      || -x "${root}/var/lib/snapd/snap/bin/steam" ]]; then
+    snap_steam=true
+fi
+
+steam_installed=false
+if [[ "$nix_steam" == true || "$native_steam" == true \
+      || "$flatpak_steam" == true || "$snap_steam" == true ]]; then
+    steam_installed=true
+fi
+
+if [[ "$flatpak_steam" == true ]]; then
+    install -d -m 0755 "$shim_dir"
+    tmp="${shim}.tmp.$$"
+    {
+        printf '#!/bin/sh\n%s\n' "$SHIM_MARKER"
+        cat <<'EOF'
+# Flatpak Steam launcher. Do not edit; managed by
+# harpy-steam-presence-sync and removed when com.valve.Steam is uninstalled.
+if ! /usr/bin/flatpak info com.valve.Steam >/dev/null 2>&1; then
+    echo "harpy-steam-shim: Steam Flatpak (com.valve.Steam) is not installed" >&2
+    exit 127
+fi
+exec /usr/bin/flatpak run com.valve.Steam "$@"
+EOF
+    } > "$tmp"
+    chmod 0755 "$tmp"
+    if [[ -f "$shim" ]] && cmp -s "$tmp" "$shim"; then
+        rm -f "$tmp"
+    else
+        mv -f "$tmp" "$shim"
+        echo "harpy-steam-presence-sync: installed Flatpak Steam shim"
+    fi
+else
+    if remove_managed "$shim" "$SHIM_MARKER"; then
+        echo "harpy-steam-presence-sync: removed Flatpak Steam shim"
+    fi
+fi
+
+if [[ "$steam_installed" == true ]]; then
+    install -d -m 0755 "$visible_dir"
+    tmp="${visible_desktop}.tmp.$$"
+    {
+        printf '%s\n' "$VISIBLE_MARKER"
+        sed -e '/^Hidden=/d' -e '/^NoDisplay=/d' \
+            -e 's|^Exec=.*|Exec=/usr/libexec/harpy/gaming-mode|' \
+            "$hidden_desktop"
+    } > "$tmp"
+    chmod 0644 "$tmp"
+    if [[ -f "$visible_desktop" ]] && cmp -s "$tmp" "$visible_desktop"; then
+        rm -f "$tmp"
+    else
+        mv -f "$tmp" "$visible_desktop"
+        echo "harpy-steam-presence-sync: enabled Gaming Mode login session"
+    fi
+else
+    if remove_managed "$visible_desktop" "$VISIBLE_MARKER"; then
+        echo "harpy-steam-presence-sync: disabled Gaming Mode login session"
+    fi
+fi

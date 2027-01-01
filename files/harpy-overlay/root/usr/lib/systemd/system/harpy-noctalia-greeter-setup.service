@@ -1,0 +1,13 @@
+[Unit]
+Description=Prepare Noctalia Greeter account and state
+Documentation=https://docs.noctalia.dev/greeter/installation/#initialize-greeter-state
+After=ostree-remount.service local-fs.target systemd-sysusers.service systemd-tmpfiles-setup.service
+RequiresMountsFor=/var/lib/noctalia-greeter
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30s
+SyslogIdentifier=harpy-noctalia-greeter-setup
+ExecStart=/bin/bash /usr/libexec/harpy/noctalia-greeter-setup
+RemainAfterExit=yes

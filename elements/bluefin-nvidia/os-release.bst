@@ -11,10 +11,10 @@ depends:
   - oci/os-release.bst
 
 variables:
-  os-release-repo: gregos-dakota-nvidia
+  os-release-repo: harpy-nvidia
   (?):
   - server == true:
-      os-release-repo: gregos-dakota-server-nvidia
+      os-release-repo: harpy-server-nvidia
 
 public:
   bst:

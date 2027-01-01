@@ -2,7 +2,7 @@
 #
 # Upstream gnome-build-meta's core-deps/system-config-printer.bst builds the
 # package only as a helper library for gnome-control-center and deletes the
-# GUI binaries, desktop entry, icons, translations and UI files. gregOS
+# GUI binaries, desktop entry, icons, translations and UI files. Harpy
 # removes gnome-control-center/shell, so override that element with the full
 # application and its Print Settings launcher.
 kind: autotools

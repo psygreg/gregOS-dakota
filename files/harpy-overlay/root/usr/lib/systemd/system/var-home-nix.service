@@ -1,0 +1,14 @@
+[Unit]
+Description=Create the backing directory for the Harpy Nix store
+DefaultDependencies=no
+After=systemd-remount-fs.service ostree-remount.service
+RequiresMountsFor=/home
+Before=nix.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/install -d -m 0755 -o root -g root /home/nix
+RemainAfterExit=yes
+
+[Install]
+RequiredBy=nix.mount

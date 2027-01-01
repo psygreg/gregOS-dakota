@@ -1,0 +1,64 @@
+#!/bin/bash
+# Merge image default account databases into /etc after an image switch.
+#
+# bootc/ostree keeps /etc across deployments and only merges image defaults
+# when the local file is unmodified. A host switched from Bazzite (or any
+# image with a local user in /etc/passwd) therefore keeps its old passwd/group
+# while the new image's service accounts live in /usr/etc/passwd and
+# /usr/etc/group. Append only entries missing by name so local users,
+# passwords, shells and supplementary groups stay untouched.
+set -euo pipefail
+
+prefix="${HARPY_ETC_USERS_MERGE_PREFIX:-}"
+src_root="${prefix}/usr/etc"
+dst_root="${prefix}/etc"
+changed=0
+
+for db in passwd group shadow gshadow; do
+    src="$src_root/$db"
+    dst="$dst_root/$db"
+    [[ -r "$src" && -f "$dst" ]] || continue
+
+    declare -A seen=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        name="${line%%:*}"
+        [[ -n "$name" ]] && seen["$name"]=1
+    done < "$dst"
+
+    additions=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" || "${line:0:1}" == "#" ]] && continue
+        name="${line%%:*}"
+        [[ -n "$name" ]] || continue
+        if [[ -z "${seen[$name]:-}" ]]; then
+            additions+=("$line")
+            seen["$name"]=1
+        fi
+    done < "$src"
+
+    if (( ${#additions[@]} > 0 )); then
+        if [[ -s "$dst" && -n "$(tail -c 1 "$dst")" ]]; then
+            printf '\n' >> "$dst"
+        fi
+        printf '%s\n' "${additions[@]}" >> "$dst"
+        echo "harpy-etc-users-merge: added ${#additions[@]} entries to /etc/$db"
+        changed=1
+    fi
+    unset seen additions
+done
+
+# Early udev coldplug ran before /etc had the service groups. udevd resolves
+# GROUP=/OWNER= names while parsing rule files, so the lines for missing
+# groups were dropped from its in-memory ruleset (DRM renderD* then keeps its
+# kernel 0600 root:root mode and GPU clients silently fall back to llvmpipe).
+# `udevadm control --reload` only re-parses when the rule files changed, so
+# touch a marker rule in the writable /run tree first; then reload and
+# re-apply the rules to existing devices with change events.
+if [[ -z "$prefix" && "$changed" == 1 && -S /run/udev/control ]] \
+        && command -v udevadm >/dev/null 2>&1; then
+    install -d /run/udev/rules.d
+    printf '# harpy-etc-users-merge: reload marker\n' \
+        > /run/udev/rules.d/99-harpy-etc-users-merge.rules
+    udevadm control --reload >/dev/null 2>&1 || true
+    udevadm trigger --action=change --settle >/dev/null 2>&1 || true
+fi

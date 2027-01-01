@@ -12,10 +12,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SYNC = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/steam-presence-sync"
-WRAPPER = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/gaming-mode"
+SYNC = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/steam-presence-sync"
+WRAPPER = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/gaming-mode"
 GREETER_DEFAULT = (
-    ROOT / "files/gregos-overlay/root/usr/libexec/gregos/greeter-default-session"
+    ROOT / "files/harpy-overlay/root/usr/libexec/harpy/greeter-default-session"
 )
 HIDDEN_DESKTOP = """\
 [Desktop Entry]
@@ -49,7 +49,7 @@ class SteamPresenceSyncTests(unittest.TestCase):
     def run_sync(self) -> subprocess.CompletedProcess[str]:
         env = {
             **os.environ,
-            "GREGOS_STEAM_PRESENCE_ROOT": str(self.root),
+            "HARPY_STEAM_PRESENCE_ROOT": str(self.root),
         }
         return subprocess.run(
             ["bash", str(SYNC)], env=env, capture_output=True, text=True, timeout=20
@@ -72,7 +72,7 @@ class SteamPresenceSyncTests(unittest.TestCase):
         result = self.run_sync()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
-            "Exec=/usr/libexec/gregos/gaming-mode",
+            "Exec=/usr/libexec/harpy/gaming-mode",
             self.visible.read_text(encoding="utf-8"),
         )
         self.assertNotIn("Hidden=", self.visible.read_text(encoding="utf-8"))

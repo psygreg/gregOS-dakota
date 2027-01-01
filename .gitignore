@@ -35,13 +35,13 @@ files/boot-keys/private/*
 # scripts/update_sources.py stages patched sources here to check them.
 /.source-check/
 
-# gregOS generated upstream signed boot files and userspace payload
+# Harpy generated upstream signed boot files and userspace payload
 files/upstream-boot/default/root/*
 !files/upstream-boot/default/root/.keep
 files/upstream-boot/nvidia/root/*
 !files/upstream-boot/nvidia/root/.keep
-files/gregos-payload/root/
-!files/gregos-payload/.keep
+files/harpy-payload/root/
+!files/harpy-payload/.keep
 logs/
 buildstream-ci.conf
 

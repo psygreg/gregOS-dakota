@@ -1,19 +1,19 @@
-# gregOS Dakota
+# Harpy
 
-gregOS desktop image built as a BuildStream fork of [Bluefin Dakota](https://github.com/projectbluefin/dakota),
+Harpy desktop image built as a BuildStream fork of [Bluefin Dakota](https://github.com/projectbluefin/dakota),
 using the **Dakota gaming base** (Open Gaming Collective kernel, 32-bit graphics
 libraries, gamescope session) with **Umbriel + Noctalia** on top.
 
-- AMD/Intel image: `ghcr.io/psygreg/gregos-dakota` (tags `latest`, `stable`, `YYYYMMDD`, short SHA)
-- NVIDIA image: `ghcr.io/psygreg/gregos-dakota-nvidia` (same tags)
-- Server AMD/Intel image: `ghcr.io/psygreg/gregos-dakota-server` (same tags)
-- Server NVIDIA image: `ghcr.io/psygreg/gregos-dakota-server-nvidia` (same tags)
+- AMD/Intel image: `ghcr.io/psygreg/harpy` (tags `latest`, `stable`, `YYYYMMDD`, short SHA)
+- NVIDIA image: `ghcr.io/psygreg/harpy-nvidia` (same tags)
+- Server AMD/Intel image: `ghcr.io/psygreg/harpy-server` (same tags)
+- Server NVIDIA image: `ghcr.io/psygreg/harpy-server-nvidia` (same tags)
 - Weekly build: Tuesdays 04:40 UTC on the self-hosted runner (`self-hosted` tag)
 - Weekly upstream refresh: Mondays 04:40 UTC (`.github/workflows/update-sources.yml`)
   advances BuildStream source pins, kernels, core junctions and the pinned
   upstream signed boot-image digests, validates fork invariants, and commits to
   `main` before the Tuesday build
-- Switch/install with `bootc` as usual (`sudo bootc switch ghcr.io/psygreg/gregos-dakota:latest`).
+- Switch/install with `bootc` as usual (`sudo bootc switch ghcr.io/psygreg/harpy:latest`).
 
 ## What this fork changes relative to Dakota
 
@@ -43,14 +43,14 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
     Umbriel-Settings (AppImage extracted into the image), umbriel-resume
     (upstream Ghostty and the broken GVim launcher are not shipped;
     Nautilus' "Open in Terminal" opens BlackBox)
-  - gregOS defaults from the old image: `/etc/xdg/umbriel`,
-    `/usr/share/gregos/umbriel`, `/usr/share/gregos/noctalia`, `/etc/skel`
+  - Harpy defaults from the old image: `/etc/xdg/umbriel`,
+    `/usr/share/harpy/umbriel`, `/usr/share/harpy/noctalia`, `/etc/skel`
     seed configs. Existing users with `~/.config/niri/config.kdl` are
-    automatically migrated by `gregos-niri-to-umbriel` (run by
-    `gregos-umbriel-config-seed`), which translates the previous niri config
+    automatically migrated by `harpy-niri-to-umbriel` (run by
+    `harpy-umbriel-config-seed`), which translates the previous niri config
     to `~/.config/umbriel/config.toml` and is also available manually as
-    `gregos-niri-to-umbriel`. The translator no longer repeats optional
-    `noctalia.toml`/`gregos-display.toml` includes already provided by
+    `harpy-niri-to-umbriel`. The translator no longer repeats optional
+    `noctalia.toml`/`harpy-display.toml` includes already provided by
     `/etc/xdg/umbriel/config.toml`, and `umbriel-config-repair` rewrites
     existing translated configs that had the duplicate include warning
 - **LinuxToys, Nix, Snap** are installed in the image, including:
@@ -71,7 +71,7 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
 - **Performance/defaults preserved**:
   - laptop lid/power policy, UPower, logind, clamshell service, Umbriel display
     setup, zswap defaults (25%, zstd, shrinker; no removed `zpool` karg)
-  - EAC2 kernel arguments from `10-gregos-eac2.toml` + `30-gregos-gaming.toml`;
+  - EAC2 kernel arguments from `10-harpy-eac2.toml` + `30-harpy-gaming.toml`;
     `lockdown=integrity` comes from the pinned signed boot layer
   - GTK4 `GSK_RENDERER=gl` (LinuxToys `gtk-bmg-fix`), Flatpak global overrides
   - the Flatpak document portal unit gets `Restart=on-failure`, a stale FUSE
@@ -89,15 +89,15 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
   - added: `net.imput.helium` (Helium Browser, FlatPark, also default handler
     via `/etc/xdg/mimeapps.list`) and `net.nokyan.Resources` (replacing Mission
     Center)
-- **Post-install migration**: the old `LinuxToys gregos.bash` steps are now
+- **Post-install migration**: the old LinuxToys setup script steps are now
   image-owned where possible: Flatpak trimming, flatpak/GTK overrides,
   JetBrainsMono Nerd Font, sloth-bash/alias-list/starship defaults,
   Umbriel-Settings, umbriel-resume, latencydevil, swap/zswap setup and PAM/greeter init no
   longer require opening LinuxToys. Hermes Agent is a 1 GB downloaded AppImage
   and is intentionally not baked into the image; install it with LinuxToys or
   its upstream AppImage when needed.
-- **Server variants** (`gregos-dakota-server` and
-  `gregos-dakota-server-nvidia`) keep Umbriel + Noctalia, system-config-printer,
+- **Server variants** (`harpy-server` and
+  `harpy-server-nvidia`) keep Umbriel + Noctalia, system-config-printer,
   LinuxToys, Umbriel-Settings and Resources but ship only the basic app set (Nautilus,
   GNOME Text Editor, Disks, ChairLift and Helium/Resources Flatpaks; the other
   desktop Flatpak preinstalls are dropped by `setup-image.sh`). They add the
@@ -107,7 +107,7 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
   through a dedicated `tailscale` firewalld zone bound to `tailscale0` (the
   default `lax` zone drops `ssh`); the tailscale zone also accepts all traffic
   from loopback and private LAN ranges while keeping `tailscale0` itself
-  SSH-only. `gregos-enable-linger` enables systemd
+  SSH-only. `harpy-enable-linger` enables systemd
   linger for local users so user services and rootless containers start and
   survive logout without an active login. Build with `just build server` /
   `just build server-nvidia` (`-o server true`).
@@ -118,7 +118,7 @@ The fork does **not** have Bluefin's private signing key
 (`files/boot-keys/private/secure-boot.key` is only in Project Bluefin's
 `DAKOTA_SECURE_BOOT_KEY` CI secret). Instead, `oci/layers/boot-stack.bst` and
 `oci/layers/bluefin-nvidia-boot-stack.bst` are replaced by
-`gregos/pinned-boot*.bst`, which install byte-for-byte:
+`harpy/pinned-boot*.bst`, which install byte-for-byte:
 
 - kernel `vmlinuz`, all in-tree modules and initramfs
 - signed NVIDIA modules (NVIDIA variant)
@@ -166,11 +166,11 @@ chunkify, and network access.
 just fetch-boot
 
 # 2. Build the userspace payload (latest stable Fedora container) into
-#    files/gregos-payload/root; with PERMACACHE_DIR set, dnf packages and
+#    files/harpy-payload/root; with PERMACACHE_DIR set, dnf packages and
 #    GitHub release/source downloads are reused and updated incrementally
 just payload
 
-# 3. Build both images with BuildStream (only gregOS elements rebuild;
+# 3. Build both images with BuildStream (only Harpy elements rebuild;
 #    unchanged upstream elements are fetched from the public read-only caches)
 just build
 
@@ -180,14 +180,14 @@ just export default
 just export nvidia
 just export server
 just export server-nvidia
-just chunkify localhost/gregos-dakota:latest
-just chunkify localhost/gregos-dakota-nvidia:latest
-just chunkify localhost/gregos-dakota-server:latest
-just chunkify localhost/gregos-dakota-server-nvidia:latest
-BUILD_IMAGE_NAME=gregos-dakota just lint
-BUILD_IMAGE_NAME=gregos-dakota-nvidia just lint
-BUILD_IMAGE_NAME=gregos-dakota-server just lint
-BUILD_IMAGE_NAME=gregos-dakota-server-nvidia just lint
+just chunkify localhost/harpy:latest
+just chunkify localhost/harpy-nvidia:latest
+just chunkify localhost/harpy-server:latest
+just chunkify localhost/harpy-server-nvidia:latest
+BUILD_IMAGE_NAME=harpy just lint
+BUILD_IMAGE_NAME=harpy-nvidia just lint
+BUILD_IMAGE_NAME=harpy-server just lint
+BUILD_IMAGE_NAME=harpy-server-nvidia just lint
 
 # 5. Offline validation gate
 just validate
@@ -198,24 +198,24 @@ scheduler builder and `max-jobs: 1`; a 4 GB RAM server works with swap, but
 expect slow builds. The workflow cleans the exported checkouts, extracted boot
 workspace copies, payload root, ownership sidecars, build images and chunkify
 scratch after every run. The self-hosted runner keeps its reusable `/permacache`
-caches next to the runner compose file (BuildStream cache, extracted signed boot
-roots keyed by digest, and payload dnf/GitHub asset caches); superseded
-BuildStream artifact refs/CAS blobs and payload downloads are pruned
-automatically, along with old boot-cache entries. Rootful Podman
-storage and chunkify scratch stay on the host's local
-`~/.cache/gregos-runner/{containers,work}` filesystem because the SMB/CIFS
-share rounds timestamps and breaks the ownership export validation. Remove
-`/permacache` subdirectories only when you intend a cold rebuild.
+caches next to the runner compose file (BuildStream cache, rootful Podman image
+storage, extracted signed boot roots keyed by digest, and payload dnf/GitHub
+asset caches); superseded BuildStream artifact refs/CAS blobs and payload
+downloads are pruned automatically, along with old boot-cache entries. Rootful
+Podman storage and chunkify/pipeline scratch live under `/permacache`
+(`containers/` and `scratch/`) on the runner's data disk so image builds never
+fill the build host's small OS SSD. Remove `/permacache` subdirectories only
+when you intend a cold rebuild.
 
 ## Repository layout
 
-- `elements/gregos/` — static gregOS BuildStream elements:
+- `elements/harpy/` — static Harpy BuildStream elements:
   - `overlay.bst` (system files, dotfiles, PAM templates, kargs, units)
   - `userspace-payload.bst` (generated payload element)
   - `pinned-boot.bst` / `pinned-boot-nvidia.bst` (pinned signed boot file)
-- `files/gregos-overlay/` — committed files installed by `overlay.bst`
+- `files/harpy-overlay/` — committed files installed by `overlay.bst`
   (`setup-image.sh` adapts the composed Dakota layer before `prepare-image`)
-- `files/gregos-payload/` — placeholders; `root/` is generated and ignored
+- `files/harpy-payload/` — placeholders; `root/` is generated and ignored
 - `files/upstream-boot/` — placeholders; `{default,nvidia}/root/` are generated
 - `scripts/fetch-upstream-boot.sh` — pins/extracts the signed boot layer
 - `scripts/build-userspace-payload.sh` + `scripts/payload-inner.sh` — payload

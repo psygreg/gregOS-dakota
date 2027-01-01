@@ -1,0 +1,29 @@
+[Unit]
+Description=Merge image service accounts into /etc after a bootc switch
+Documentation=https://github.com/psygreg/harpy
+DefaultDependencies=no
+# /etc is a read-only composefs view until ostree-remount bind-mounts the
+# writable deployment /etc (after local-fs target). Do not order before
+# systemd-udevd: udevd is needed to bring up the device units var.mount
+# depends on. Instead finish before tmpfiles/sysinit and before the early
+# services that resolve service accounts, and re-apply udev from the helper
+# once the service groups are in /etc.
+# Do not order before systemd-sysusers: that unit runs before the early mount
+# chain (local-fs-pre), so combining it with After=local-fs.target forms an
+# ordering cycle that makes systemd drop home.mount/var.mount/boot-efi.mount
+# from the boot transaction. Early account lookups are still covered by the
+# tmpfiles/sysinit and service ordering below.
+After=systemd-remount-fs.service ostree-remount.service local-fs.target
+Before=systemd-tmpfiles-setup.service sysinit.target
+Before=systemd-timesyncd.service systemd-oomd.service systemd-resolved.service
+Before=systemd-networkd.service
+Before=systemd-journalctl.socket systemd-journalctl-metrics.socket
+Before=harpy-nix-store.service harpy-noctalia-greeter-setup.service
+Conflicts=shutdown.target initrd-switch-root.target
+Before=shutdown.target initrd-switch-root.target
+ConditionPathExists=/usr/etc/passwd
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/harpy/etc-users-merge

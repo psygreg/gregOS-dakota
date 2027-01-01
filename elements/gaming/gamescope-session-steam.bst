@@ -48,7 +48,7 @@ config:
     grep -qx 'Comment=Steam Gaming Mode session' "$desktop"
     # Steam is not shipped (users install it through Home Manager, Flatpak or
     # Snap), and the Noctalia greeter does not check TryExec. Keep the shipped
-    # template hidden; gregos-steam-presence-sync writes a visible copy to
+    # template hidden; harpy-steam-presence-sync writes a visible copy to
     # /usr/local/share/wayland-sessions only while a Steam install exists, and
     # the session Exec points at the gaming-mode wrapper that resolves it.
     grep -qx 'Hidden=true' "$desktop"

@@ -44,6 +44,18 @@ class CiTeeTests(unittest.TestCase):
         self.assertIn("scripts/ci_tee.py", workflow)
         self.assertIn("${GITHUB_WORKSPACE}/scripts/ci_tee.py", workflow)
 
+    def test_workflow_prunes_images_only_after_parallel_pipelines(self) -> None:
+        workflow = WORKFLOW.read_text()
+        pipeline_start = workflow.index("cat > /var/tmp/harpy-pipeline.sh")
+        pipeline_end = workflow.index("\n          PIPELINE", pipeline_start)
+        pipeline = workflow[pipeline_start:pipeline_end]
+        self.assertNotIn("podman image prune", pipeline)
+        prune_start = workflow.index("- name: Prune superseded cache entries")
+        prune_end = workflow.index("- name: Login to GHCR", prune_start)
+        self.assertIn(
+            "podman image prune -f", workflow[prune_start:prune_end]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

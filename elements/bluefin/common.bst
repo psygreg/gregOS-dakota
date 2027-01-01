@@ -141,7 +141,7 @@ config:
     mkdir -p "%{install-root}%{sysconfdir}/dconf/profile"
     printf 'user-db:user\nsystem-db:distro\n' > "%{install-root}%{sysconfdir}/dconf/profile/user"
 
-    # gregOS: no GDM/login-screen schema in the stripped base; only the
+    # Harpy: no GDM/login-screen schema in the stripped base; only the
     # boot logo is kept.
 
     # Dakota uses its own ublue-motd (from motd.bst) with a double-display guard.

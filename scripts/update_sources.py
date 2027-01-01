@@ -165,7 +165,7 @@ PINNED = {
     # switching only writes SDDM configuration; Dakota uses GDM.
     "gaming/gamescope-session-steam.bst": "newer sessions need steamos-manager, which supports only SDDM",
     "iso/btrfs-progs.bst": "carries a mkfs patch that has to be checked against each release by hand",
-    "gregos/docker.bst": "pinned Docker Engine static bundle plus Compose and Buildx plugin releases; bump all three together",
+    "harpy/docker.bst": "pinned Docker Engine static bundle plus Compose and Buildx plugin releases; bump all three together",
 }
 
 

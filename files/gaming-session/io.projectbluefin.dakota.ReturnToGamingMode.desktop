@@ -4,7 +4,7 @@ Name=Return to Gaming Mode
 Comment=Leave the desktop and start Steam in Gaming Mode
 Exec=/usr/libexec/os-session-select gamescope
 TryExec=/usr/bin/gamescope
-# Steam is not shipped and the switch helper still targets GDM, while gregOS
+# Steam is not shipped and the switch helper still targets GDM, while Harpy
 # logs in through greetd; hide the launcher until both are wired up.
 NoDisplay=true
 Icon=steam

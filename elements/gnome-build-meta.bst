@@ -28,7 +28,7 @@ config:
 
     # Replace the element so the OCI image doesn't have any apps
     core/meta-gnome-core-apps.bst: core/meta-gnome-core-apps.bst
-    # gregOS removes the GNOME shell/GDM stack; keep only the libraries
+    # Harpy removes the GNOME shell/GDM stack; keep only the libraries
     # Nautilus and the desktop services need.
     core/meta-gnome-core-shell.bst: core/meta-gnome-core-shell.bst
 
@@ -54,7 +54,7 @@ config:
     - secure_boot_signing == true:
         gnomeos/initramfs/signed-modules.bst: bluefin/signed-modules.bst
 
-    # gregOS ships the standalone Printer Settings app; upstream keeps only
+    # Harpy ships the standalone Printer Settings app; upstream keeps only
     # the stripped helper module for the removed gnome-control-center.
     core-deps/system-config-printer.bst: bluefin/system-config-printer.bst
 

@@ -136,8 +136,8 @@ class DesktopDefaultsTests(unittest.TestCase):
 
 
 class UmbrielPortalConfigTests(unittest.TestCase):
-    PORTALS = ROOT / "files/gregos-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf"
-    MIMEAPPS = ROOT / "files/gregos-overlay/root/etc/xdg/mimeapps.list"
+    PORTALS = ROOT / "files/harpy-overlay/root/etc/xdg-desktop-portal/umbriel-portals.conf"
+    MIMEAPPS = ROOT / "files/harpy-overlay/root/etc/xdg/mimeapps.list"
 
     def test_portals_config_provides_appchooser_and_settings(self) -> None:
         text = self.PORTALS.read_text()
@@ -191,17 +191,17 @@ class WallpaperRotationTests(unittest.TestCase):
 class NautilusTerminalTests(unittest.TestCase):
     """Nautilus' Ctrl+. terminal action opens the shipped BlackBox terminal."""
 
-    SHIM = ROOT / "files/gregos-overlay/root/usr/libexec/gregos/console-shim"
+    SHIM = ROOT / "files/harpy-overlay/root/usr/libexec/harpy/console-shim"
     SERVICE = (
         ROOT
-        / "files/gregos-overlay/root/usr/share/dbus-1/services/org.gnome.Console.service"
+        / "files/harpy-overlay/root/usr/share/dbus-1/services/org.gnome.Console.service"
     )
 
     def test_console_shim_launches_blackbox_terminal(self) -> None:
         shim = self.SHIM.read_text()
         self.assertIn('TERMINAL = "/usr/bin/blackbox-terminal"', shim)
         self.assertIn("org.gnome.Console", shim)
-        self.assertIn("Exec=/usr/libexec/gregos/console-shim", self.SERVICE.read_text())
+        self.assertIn("Exec=/usr/libexec/harpy/console-shim", self.SERVICE.read_text())
         self.assertFalse((ROOT / "elements/bluefin/ghostty.bst").exists())
 
 

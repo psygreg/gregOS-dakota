@@ -17,7 +17,7 @@ source "$pin"
 if [[ -n "${PERMACACHE_DIR:-}" ]]; then
     boot_cache="${PERMACACHE_DIR%/}/boot"
 else
-    boot_cache="${XDG_CACHE_HOME:-$HOME/.cache}/gregos-dakota/upstream-boot"
+    boot_cache="${XDG_CACHE_HOME:-$HOME/.cache}/harpy/upstream-boot"
 fi
 mkdir -p "$boot_cache"
 

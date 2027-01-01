@@ -15,7 +15,7 @@ environment:
   IMAGE_NAME: "%{os-release-repo}"
   IMAGE_VENDOR: "psygreg"
   # Dakota's own images use ostree-unverified-registry until a sigstoreSigned
-  # policy ships in /etc/containers; gregOS follows the same scheme.
+  # policy ships in /etc/containers; Harpy follows the same scheme.
   IMAGE_REF: "ostree-unverified-registry:ghcr.io/psygreg/%{os-release-repo}"
   IMAGE_FLAVOR: "main"
   # image-info.json only: the real tag is known at runtime, not build time
@@ -25,15 +25,15 @@ environment:
   VERSION_ID: "0"
   IMAGE_VERSION: "0"
 
-  IMAGE_PRETTY_NAME: "gregOS Dakota"
+  IMAGE_PRETTY_NAME: "Harpy"
   VENDOR_NAME: "psygreg"
-  VENDOR_URL: "https://github.com/psygreg/gregOS-dakota"
-  HOME_URL: "https://github.com/psygreg/gregOS-dakota"
-  DOCUMENTATION_URL: "https://github.com/psygreg/gregOS-dakota"
-  SUPPORT_URL: "https://github.com/psygreg/gregOS-dakota/issues"
-  BUG_SUPPORT_URL: "https://github.com/psygreg/gregOS-dakota/issues"
-  CODE_NAME: "Dakotaraptor"
-  ID: "bluefin-dakota"
+  VENDOR_URL: "https://github.com/psygreg/harpy"
+  HOME_URL: "https://github.com/psygreg/harpy"
+  DOCUMENTATION_URL: "https://github.com/psygreg/harpy"
+  SUPPORT_URL: "https://github.com/psygreg/harpy/issues"
+  BUG_SUPPORT_URL: "https://github.com/psygreg/harpy/issues"
+  CODE_NAME: "Harpy"
+  ID: "harpy"
 
 config:
   build-commands:
@@ -52,7 +52,7 @@ config:
       DOCUMENTATION_URL="${DOCUMENTATION_URL}"
       SUPPORT_URL="${SUPPORT_URL}"
       LOGO=img-logo-icon
-      DEFAULT_HOSTNAME="gregos-dakota"
+      DEFAULT_HOSTNAME="harpy"
       IMAGE_ID="${IMAGE_NAME}"
       IMAGE_NAME="${IMAGE_NAME}"
       IMAGE_VENDOR="${IMAGE_VENDOR}"
@@ -66,11 +66,11 @@ config:
 
     - |
       case "${IMAGE_NAME}" in
-        *-server-nvidia) variant="gregOS Dakota NVIDIA server" ;;
-        *-server) variant="gregOS Dakota server" ;;
-        *-nvidia-gaming) variant="gregOS Dakota NVIDIA gaming" ;;
-        *-nvidia) variant="gregOS Dakota NVIDIA" ;;
-        *-gaming) variant="gregOS Dakota gaming" ;;
+        *-server-nvidia) variant="Harpy NVIDIA server" ;;
+        *-server) variant="Harpy server" ;;
+        *-nvidia-gaming) variant="Harpy NVIDIA gaming" ;;
+        *-nvidia) variant="Harpy NVIDIA" ;;
+        *-gaming) variant="Harpy gaming" ;;
         *) variant="" ;;
       esac
       if [ -n "${variant}" ]; then

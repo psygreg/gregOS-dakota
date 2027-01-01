@@ -58,7 +58,7 @@ class ImageInfo:
 
 def _http_get(url: str, token: str | None = None, accept: str | None = None,
               timeout: float = 30.0) -> tuple[bytes, dict[str, str]]:
-    headers = {"User-Agent": "gregos-dakota-boot-updater"}
+    headers = {"User-Agent": "harpy-boot-updater"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if accept:

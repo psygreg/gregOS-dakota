@@ -28,8 +28,8 @@ class SambaMountSupportTests(unittest.TestCase):
 
     def test_run_media_automounts_do_not_fail_permanently(self) -> None:
         dropin = ROOT / (
-            "files/gregos-overlay/root/usr/lib/systemd/system/"
-            "run-media-.mount.d/10-gregos-automount-retry.conf"
+            "files/harpy-overlay/root/usr/lib/systemd/system/"
+            "run-media-.mount.d/10-harpy-automount-retry.conf"
         )
         text = dropin.read_text()
         self.assertIn("[Unit]", text)

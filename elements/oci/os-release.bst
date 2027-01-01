@@ -6,7 +6,7 @@ kind: manual
   - include/os-release.yml
 
 variables:
-  os-release-repo: gregos-dakota
+  os-release-repo: harpy
   (?):
   - server == true:
-      os-release-repo: gregos-dakota-server
+      os-release-repo: harpy-server

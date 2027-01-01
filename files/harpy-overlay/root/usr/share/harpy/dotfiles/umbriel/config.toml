@@ -1,0 +1,145 @@
+# Harpy default Umbriel configuration.
+# Managed by the image; user overrides belong in ~/.config/umbriel/config.toml
+# (new users get a small wrapper that includes this file).
+
+[include.optional]
+files = [
+  "~/.config/umbriel/noctalia.toml",
+  "~/.config/umbriel/harpy-display.toml",
+]
+
+[general]
+# Session components run through umbriel-session-scope so they land in
+# session.slice instead of the app.slice Umbriel gives every autostart command.
+# systemd-oomd does not kill from session.slice, so the shell, the portals and
+# the display watcher are not reclaimed as if they were runaway applications.
+# Session resume is deliberately left bare: the apps it relaunches belong in app.slice.
+autostart = [
+  "/usr/libexec/harpy/umbriel-session-scope /usr/libexec/xdg-desktop-portal",
+  "/usr/libexec/harpy/umbriel-session-scope /usr/libexec/xdg-desktop-portal-gtk",
+  "/usr/libexec/harpy/umbriel-session-scope /usr/libexec/harpy/umbriel-display-setup",
+  "/usr/libexec/harpy/umbriel-session-scope noctalia",
+  "umbriel-resume restore",
+]
+
+# Allows notification actions and window activation from Noctalia.
+focus_on_activate = true
+
+# Do not open the keybind cheatsheet on every login.
+show_cheatsheet = false
+
+[environment]
+# Dead-key / compose-key handling through XKB only, with no input-method
+# daemon. Umbriel owns the keyboard layout and the toolkits compose from it.
+#
+# GTK 4.20 (GNOME 49+) no longer falls back to its built-in dead-key and
+# Compose handling on Wayland; the "simple" input context restores it (it is
+# compiled into every GTK build, so it also works in Flatpaks). Qt uses its
+# "compose" context, the same toolkit-level XKB fallback. These select local
+# compose handling only - nothing starts or talks to a daemon, and Harpy
+# ships none (iBus was removed because it was not effective in the session).
+GTK_IM_MODULE = "simple"
+QT_IM_MODULE = "compose"
+
+QT_QPA_PLATFORMTHEME = "qt6ct"
+XCURSOR_THEME = "Adwaita"
+XCURSOR_SIZE = "26"
+
+[input.mouse]
+# Flat, unaccelerated pointer tracking (consistent feel for gaming/precise
+# mouse work). Keyboard and the remaining input settings stay at defaults.
+accel_profile = "flat"
+sensitivity = 0.0
+
+[input.touchpad]
+tap = true
+
+[input.focus]
+# Hover focus: moving the pointer over a window or output focuses it.
+# follows_mouse_max_scroll = 0.0 restricts it to windows already fully on
+# screen, so hovering a partially visible column never scrolls the workspace.
+follows_mouse = "sloppy"
+follows_mouse_max_scroll = 0.0
+
+[input.cursor]
+theme = "Adwaita"
+size = 26
+
+[layout]
+gap = 8
+[layout.scrolling]
+default_extent_fraction = 0.5
+
+[appearance]
+# Rounded corners for a modern look.
+corner_radius = 16
+
+[keybinds]
+# Core Noctalia binds
+"Mod+Space" = { action = "spawn noctalia msg panel-toggle launcher", repeat = false }
+"Mod+P" = { action = "spawn noctalia msg panel-toggle control-center", repeat = false }
+"Mod+Comma" = { action = "spawn noctalia msg settings-toggle", repeat = false }
+"Alt+Tab" = { action = "spawn noctalia msg window-switcher hold", repeat = false }
+"Mod+Tab" = { action = "spawn noctalia msg window-switcher hold", repeat = false }
+"Mod+A" = "window-focus-left"
+"Mod+D" = "window-focus-right"
+"Mod+W" = "window-focus-or-workspace-up"
+"Mod+S" = "window-focus-or-workspace-down"
+"Mod+Q" = { action = "window-close", repeat = false }
+
+# Navigation
+"Mod+Shift+A" = "column-move-left"
+"Mod+Shift+D" = "column-move-right"
+"Mod+Shift+S" = "window-move-to-workspace-silent-next"
+"Mod+Shift+W" = "window-move-to-workspace-silent-previous"
+"Mod+F" = "window-toggle-maximize"
+"Mod+F11" = "window-toggle-fullscreen"
+"Mod+V" = "window-toggle-floating"
+"Mod+C" = "column-center"
+
+# 'Roll binds' - navigation
+"Mod+WheelDown" = { action = "workspace-next", cooldown_ms = 150 }
+"Mod+WheelUp" = { action = "workspace-previous", cooldown_ms = 150 }
+"Mod+Alt+WheelDown" = { action = "window-focus-right", cooldown_ms = 150 }
+"Mod+Alt+WheelUp" = { action = "window-focus-left", cooldown_ms = 150 }
+
+# 'Roll binds' - volume
+"Mod+Shift+WheelDown" = { action = "spawn noctalia msg volume-down", cooldown_ms = 150 }
+"Mod+Shift+WheelUp" = { action = "spawn noctalia msg volume-up", cooldown_ms = 150 }
+
+"Print" = { action = "spawn noctalia msg screenshot-region", repeat = false }
+"Mod+Print" = { action = "spawn noctalia msg screenshot-window", repeat = false }
+
+# Audio & Brightness
+# allow_when_locked keeps these working on the lock screen, matching the
+# previous niri default configuration for media keys.
+"XF86AudioRaiseVolume" = { action = "spawn noctalia msg volume-up", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn noctalia msg volume-down", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn noctalia msg volume-mute", allow_when_locked = true }
+"XF86MonBrightnessUp" = { action = "spawn noctalia msg brightness-up", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn noctalia msg brightness-down", allow_when_locked = true }
+
+# Program shortcuts
+"Mod+T" = { action = "spawn blackbox-terminal", repeat = false }
+
+# Session resume (umbriel-resume, see the autostart "restore" entry above):
+# these run the tool's save-* commands, which write the session snapshot first
+# and only then perform the action. The "||" fallbacks keep the bind's contract
+# if umbriel-resume ever fails to save (a broken IPC, a full disk): plain quit /
+# poweroff still happen, they just skip the snapshot.
+"Mod+Shift+E" = "spawn umbriel-resume save-quit || umbriel msg session-quit skip-confirmation"
+"Ctrl+Alt+Delete" = "spawn umbriel-resume save-quit || umbriel msg session-quit skip-confirmation"
+
+# The physical power button. logind ignores short presses
+# (10-harpy-power-button.conf), so this bind is the one handler. It works
+# while the session is locked too (allow_when_locked): the snapshot records the
+# same running session and the machine powers off.
+"XF86PowerOff" = { action = "spawn umbriel-resume save-shutdown || systemctl poweroff", allow_when_locked = true }
+
+# Floating Noctalia settings window. Proportions (1080x920 on 2560x1440) size it
+# against the screen it opens on, so it works at any resolution and on any
+# display of a multi-monitor setup.
+[[window_rule]]
+match.app_id = "^dev\\.noctalia\\.Noctalia$"
+default_floating = true
+default_floating_size = { width = 0.421875, height = 0.6388889 }

@@ -1,0 +1,10 @@
+# Managed by Harpy - greetd running the Noctalia greeter
+[general]
+source_profile = false
+
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/libexec/harpy/noctalia-greeter-render"
+user = "greeter"

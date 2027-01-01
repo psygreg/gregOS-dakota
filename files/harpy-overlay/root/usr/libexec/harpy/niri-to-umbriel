@@ -1,0 +1,1471 @@
+#!/usr/bin/python3
+"""Translate an existing niri configuration (KDL) into Umbriel TOML config.
+
+The translator is intentionally dependency-free (Python standard library only)
+so it runs in the Harpy image and during the early-boot home migration service.
+It handles the common niri configuration surface: includes, input devices,
+cursor, keybinds, window/layer rules, layout, outputs, workspace declares,
+environment variables, startup commands and general/visual options. Anything it
+cannot map is reported on stderr and noted in the generated file instead of
+emitting invalid Umbriel configuration.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import sys
+import time
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+SYSTEM_NIRI_CONFIG = Path("/etc/niri/config.kdl")
+SYSTEM_UMBRIEL_CONFIG = Path(
+    os.environ.get("HARPY_UMBRIEL_SYSTEM_CONFIG", "/etc/xdg/umbriel/config.toml")
+)
+# /etc/xdg/umbriel/config.toml already includes these per-user optional layers.
+# When a translated config includes the system config too, listing them again
+# makes Umbriel skip them with "include cycle or duplicate".
+SYSTEM_OPTIONAL_INCLUDES = {
+    "~/.config/umbriel/noctalia.toml",
+    "~/.config/umbriel/harpy-display.toml",
+}
+
+
+class KdlError(RuntimeError):
+    pass
+
+
+@dataclass
+class KdlNode:
+    name: str
+    args: list[Any] = field(default_factory=list)
+    props: dict[str, Any] = field(default_factory=dict)
+    children: list["KdlNode"] = field(default_factory=list)
+    line: int = 0
+
+
+# ---------------------------------------------------------------------------
+# Minimal KDL parser (the subset niri accepts in config.kdl)
+# ---------------------------------------------------------------------------
+
+_IDENT_STOP = set(" \t\r\n{};=()[]\",/\\")
+
+
+class KdlParser:
+    def __init__(self, text: str, source: str = "<input>") -> None:
+        self.text = text
+        self.source = source
+        self.pos = 0
+        self.line = 1
+
+    def error(self, message: str) -> KdlError:
+        return KdlError(f"{self.source}:{self.line}: {message}")
+
+    def _advance(self, count: int = 1) -> None:
+        for _ in range(count):
+            if self.pos < len(self.text):
+                if self.text[self.pos] == "\n":
+                    self.line += 1
+                self.pos += 1
+
+    def _skip_inline_space(self) -> None:
+        while self.pos < len(self.text):
+            char = self.text[self.pos]
+            if char in " \t\r":
+                self._advance()
+            elif self.text.startswith("\\\n", self.pos):
+                self._advance(2)
+            elif self.text.startswith("\\\r\n", self.pos):
+                self._advance(3)
+            elif self.text.startswith("//", self.pos):
+                while self.pos < len(self.text) and self.text[self.pos] != "\n":
+                    self._advance()
+            elif self.text.startswith("/*", self.pos):
+                end = self.text.find("*/", self.pos + 2)
+                if end == -1:
+                    raise self.error("unterminated block comment")
+                self._advance(end + 2 - self.pos)
+            else:
+                break
+
+    def _skip_space(self, newlines: bool = True) -> None:
+        while True:
+            self._skip_inline_space()
+            char = self.text[self.pos] if self.pos < len(self.text) else ""
+            if newlines and char and char in "\n;":
+                self._advance()
+                continue
+            break
+
+    def _read_string(self) -> str:
+        assert self.text[self.pos] == '"'
+        self._advance()
+        out: list[str] = []
+        while self.pos < len(self.text):
+            char = self.text[self.pos]
+            if char == '"':
+                self._advance()
+                return "".join(out)
+            if char == "\\":
+                self._advance()
+                if self.pos >= len(self.text):
+                    break
+                esc = self.text[self.pos]
+                self._advance()
+                mapping = {
+                    "n": "\n",
+                    "r": "\r",
+                    "t": "\t",
+                    "\\": "\\",
+                    '"': '"',
+                    "/": "/",
+                    "b": "\b",
+                    "f": "\f",
+                }
+                if esc in mapping:
+                    out.append(mapping[esc])
+                elif esc == "u" and self.text[self.pos : self.pos + 1] == "{":
+                    end = self.text.find("}", self.pos)
+                    if end == -1:
+                        raise self.error("unterminated unicode escape")
+                    out.append(chr(int(self.text[self.pos + 1 : end], 16)))
+                    self._advance(end + 1 - self.pos)
+                else:
+                    out.append(esc)
+            else:
+                out.append(char)
+                self._advance()
+        raise self.error("unterminated string")
+
+    def _read_token(self) -> tuple[str, Any] | None:
+        self._skip_inline_space()
+        if self.pos >= len(self.text):
+            return None
+        char = self.text[self.pos]
+        if char in "\n;{}=":
+            self._advance()
+            return (char, char)
+        if char == '"':
+            return ("value", self._read_string())
+        if self.text.startswith("/-", self.pos):
+            self._advance(2)
+            return ("slashdash", None)
+        start = self.pos
+        while self.pos < len(self.text) and self.text[self.pos] not in _IDENT_STOP:
+            self._advance()
+        if start == self.pos:
+            raise self.error(f"unexpected character {self.text[self.pos]!r}")
+        raw = self.text[start : self.pos]
+        return ("ident", raw)
+
+    @staticmethod
+    def _convert_scalar(raw: Any) -> Any:
+        if not isinstance(raw, str):
+            return raw
+        if raw == "true":
+            return True
+        if raw == "false":
+            return False
+        if raw == "null":
+            return None
+        if re.fullmatch(r"[+-]?\d+", raw):
+            try:
+                return int(raw)
+            except ValueError:
+                pass
+        if re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?", raw):
+            try:
+                return float(raw)
+            except ValueError:
+                pass
+        return raw
+
+    def _skip_slashdash(self) -> None:
+        # KDL's /- discards the next node or argument. Handle the common cases by
+        # consuming one value token or one complete child node.
+        token = self._read_token()
+        if token is None:
+            return
+        if token[0] == "{":
+            depth = 1
+            while depth:
+                nxt = self._read_token()
+                if nxt is None:
+                    break
+                if nxt[0] == "{":
+                    depth += 1
+                elif nxt[0] == "}":
+                    depth -= 1
+            return
+        # Skip to the end of the current node/line.
+        while True:
+            save_pos, save_line = self.pos, self.line
+            nxt = self._read_token()
+            if nxt is None or nxt[0] in ("\n", ";", "}"):
+                self.pos, self.line = save_pos, save_line
+                return
+            if nxt[0] == "=":
+                continue
+
+    def _parse_node(self, first: tuple[str, str]) -> KdlNode:
+        token_kind, token_value = first
+        if token_kind not in ("ident", "value"):
+            raise self.error(f"expected node name, got {token_value!r}")
+        node = KdlNode(str(token_value), line=self.line)
+        if isinstance(token_value, str) and token_kind == "ident":
+            # Node names are strings, even if they look numeric.
+            pass
+        pending_prop: str | None = None
+        while True:
+            self._skip_inline_space()
+            if self.pos >= len(self.text):
+                break
+            char = self.text[self.pos]
+            if char in "\n;":
+                self._advance()
+                break
+            if char == "}":
+                break
+            if char == "{":
+                self._advance()
+                node.children = self._parse_nodes(stop_at_brace=True)
+                self._skip_inline_space()
+                if self.pos < len(self.text) and self.text[self.pos] in "\n;":
+                    self._advance()
+                break
+            token = self._read_token()
+            if token is None:
+                break
+            kind, value = token
+            if kind == "slashdash":
+                self._skip_slashdash()
+                continue
+            if kind in ("\n", ";"):
+                continue
+            if kind == "=":
+                if not node.args and pending_prop is None:
+                    raise self.error("unexpected '='")
+                if pending_prop is None:
+                    pending_prop = str(node.args.pop())
+                continue
+            if kind == "value":
+                typed = value
+            else:
+                typed = self._convert_scalar(value)
+            if not node.children and self.pos < len(self.text):
+                # Look ahead for '=' to identify a property key.
+                save_pos, save_line = self.pos, self.line
+                self._skip_inline_space()
+                if self.pos < len(self.text) and self.text[self.pos] == "=":
+                    self._advance()
+                    pending_prop = str(value)
+                    value_token = self._read_token()
+                    if value_token is None:
+                        raise self.error("missing property value")
+                    _, prop_value = value_token
+                    if value_token[0] == "value":
+                        node.props[pending_prop] = prop_value
+                    else:
+                        node.props[pending_prop] = self._convert_scalar(prop_value)
+                    pending_prop = None
+                    continue
+                self.pos, self.line = save_pos, save_line
+            if pending_prop is not None:
+                node.props[pending_prop] = typed
+                pending_prop = None
+            else:
+                node.args.append(typed)
+        return node
+
+    def _parse_nodes(self, stop_at_brace: bool = False) -> list[KdlNode]:
+        nodes: list[KdlNode] = []
+        while True:
+            self._skip_space(newlines=True)
+            self._skip_inline_space()
+            if self.pos >= len(self.text):
+                if stop_at_brace:
+                    raise self.error("unterminated block")
+                return nodes
+            if self.text[self.pos] == "}":
+                if not stop_at_brace:
+                    raise self.error("unexpected '}'")
+                self._advance()
+                return nodes
+            token = self._read_token()
+            if token is None:
+                continue
+            kind, value = token
+            if kind in ("\n", ";"):
+                continue
+            if kind == "slashdash":
+                self._skip_slashdash()
+                continue
+            if kind == "{":
+                raise self.error("unexpected '{'")
+            if kind == "}":
+                continue
+            nodes.append(self._parse_node(token))
+
+    def parse(self) -> list[KdlNode]:
+        return self._parse_nodes(stop_at_brace=False)
+
+
+# ---------------------------------------------------------------------------
+# Translation
+# ---------------------------------------------------------------------------
+
+NIRI_ACTION_MAP = {
+    "focus-column-left": "window-focus-left",
+    "focus-column-right": "window-focus-right",
+    "focus-column-first": "column-focus-first",
+    "focus-column-last": "column-focus-last",
+    "focus-window-up": "window-focus-up",
+    "focus-window-down": "window-focus-down",
+    "focus-window-or-workspace-up": "window-focus-or-workspace-up",
+    "focus-window-or-workspace-down": "window-focus-or-workspace-down",
+    "focus-window-previous": "window-focus-last",
+    "focus-window-next": "window-focus-next",
+    "focus-workspace-up": "workspace-previous",
+    "focus-workspace-down": "workspace-next",
+    "focus-workspace-previous": "workspace-focus-last",
+    "focus-monitor-left": "output-focus-left",
+    "focus-monitor-right": "output-focus-right",
+    "focus-monitor-up": "output-focus-up",
+    "focus-monitor-down": "output-focus-down",
+    "focus-monitor-next": "output-focus-next",
+    "focus-monitor-previous": "output-focus-previous",
+    "move-column-left": "column-move-left",
+    "move-column-right": "column-move-right",
+    "move-column-to-first": "column-move-to-first",
+    "move-column-to-last": "column-move-to-last",
+    "move-window-up": "window-move-up",
+    "move-window-down": "window-move-down",
+    "move-window-to-workspace-up": "window-move-to-workspace-silent-previous",
+    "move-window-to-workspace-down": "window-move-to-workspace-silent-next",
+    "move-column-to-workspace-up": "column-move-to-workspace-previous",
+    "move-column-to-workspace-down": "column-move-to-workspace-next",
+    "move-column-to-monitor-left": "column-move-to-output-left",
+    "move-column-to-monitor-right": "column-move-to-output-right",
+    "move-column-to-monitor-up": "column-move-to-output-up",
+    "move-column-to-monitor-down": "column-move-to-output-down",
+    "move-window-to-monitor-left": "window-move-to-output-left",
+    "move-window-to-monitor-right": "window-move-to-output-right",
+    "move-window-to-monitor-up": "window-move-to-output-up",
+    "move-window-to-monitor-down": "window-move-to-output-down",
+    "maximize-column": "window-toggle-maximize",
+    "maximize-window-to-edges": "window-toggle-maximize-to-edges",
+    "fullscreen-window": "window-toggle-fullscreen",
+    "toggle-windowed-fullscreen": "window-toggle-windowed-fullscreen",
+    "toggle-window-floating": "window-toggle-floating",
+    "toggle-column-tabbed-display": "column-toggle-tabbed",
+    "center-column": "column-center",
+    "center-window": "window-center",
+    "close-window": "window-close",
+    "quit": "session-quit skip-confirmation",
+    "suspend": "spawn systemctl suspend",
+    "power-off-monitors": "dpms-off",
+    "power-on-monitors": "dpms-on",
+    "screenshot": "spawn noctalia msg screenshot-region",
+    "screenshot-screen": "spawn noctalia msg screenshot-screen",
+    "screenshot-window": "spawn noctalia msg screenshot-window",
+    "toggle-overview": "overview-toggle",
+    "open-overview": "overview-open",
+    "close-overview": "overview-close",
+    "show-hotkey-overlay": "cheatsheet-toggle",
+    "switch-preset-column-width": "window-cycle-primary-extent",
+    "switch-preset-column-width-back": "window-cycle-primary-extent-back",
+    "switch-preset-window-height": "window-cycle-secondary-extent",
+    "switch-preset-window-height-back": "window-cycle-secondary-extent-back",
+    "expand-column-to-available-width": "window-set-primary-extent 1.0",
+    "consume-window-into-column": "window-consume-right",
+    "expel-window-from-column": "window-consume-or-expel-right",
+    "toggle-window-switcher": "spawn noctalia msg window-switcher hold",
+    "set-window-width": "window-set-primary-extent",
+    "move-column-to-workspace": "column-move-to-workspace",
+    "move-window-to-workspace": "window-move-to-workspace",
+}
+
+WHEEL_KEYS = {
+    "wheelscrolldown": "WheelDown",
+    "wheelscrollup": "WheelUp",
+    "wheelscrollleft": "WheelLeft",
+    "wheelscrollright": "WheelRight",
+    "wheeldown": "WheelDown",
+    "wheelup": "WheelUp",
+    "wheelleft": "WheelLeft",
+    "wheelright": "WheelRight",
+}
+
+MODIFIERS = {
+    "mod": "Mod",
+    "ctrl": "Ctrl",
+    "control": "Ctrl",
+    "alt": "Alt",
+    "shift": "Shift",
+    "super": "Super",
+    "logo": "Super",
+    "win": "Super",
+}
+
+TRANSFORM_MAP = {
+    "normal": "normal",
+    "90": "90",
+    "180": "180",
+    "270": "270",
+    "flipped": "flipped",
+    "flipped-90": "flipped-90",
+    "flipped-180": "flipped-180",
+    "flipped-270": "flipped-270",
+}
+
+ANCHOR_MAP = {
+    "top-left": "top_left",
+    "top-right": "top_right",
+    "bottom-left": "bottom_left",
+    "bottom-right": "bottom_right",
+    "top": "top",
+    "bottom": "bottom",
+    "left": "left",
+    "right": "right",
+    "center": "center",
+}
+
+
+def scalar_string(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else repr(value)
+    return str(value)
+
+
+def toml_key(key: str) -> str:
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
+
+
+def toml_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value.is_integer():
+            return f"{value:.1f}"
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        return (
+            "{ "
+            + ", ".join(f"{toml_key(k)} = {toml_value(v)}" for k, v in value.items())
+            + " }"
+        )
+    raise TypeError(f"cannot serialize {value!r}")
+
+
+def bool_arg(node: KdlNode, default: bool = True) -> bool:
+    if not node.args:
+        return default
+    value = node.args[0]
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "yes", "on", "1"):
+        return True
+    if text in ("false", "no", "off", "0"):
+        return False
+    return default
+
+
+def percent_to_fraction(value: Any) -> float | None:
+    text = str(value).strip()
+    try:
+        if text.endswith("%"):
+            return float(text[:-1]) / 100.0
+        return float(text)
+    except ValueError:
+        return None
+
+
+def translate_command(command: str) -> str:
+    command = command.replace("niri-resume", "umbriel-resume")
+    command = command.replace(
+        "niri msg action quit", "umbriel msg session-quit skip-confirmation"
+    )
+    command = command.replace("niri msg action power-off-monitors", "umbriel msg dpms-off")
+    command = command.replace("niri msg action power-on-monitors", "umbriel msg dpms-on")
+    command = command.replace("niri-session-scope", "umbriel-session-scope")
+    command = command.replace("niri-display-setup", "umbriel-display-setup")
+    return command
+
+
+def translate_chord(chord: str) -> str | None:
+    parts = chord.split("+")
+    if any(not part for part in parts):
+        return None
+    modifiers: list[str] = []
+    for part in parts[:-1]:
+        mapped = MODIFIERS.get(part.lower())
+        if mapped is None:
+            return None
+        if mapped == "Mod":
+            modifiers.append("Mod")
+        else:
+            modifiers.append(mapped)
+    key = parts[-1]
+    key = WHEEL_KEYS.get(key.lower(), key)
+    return "+".join(modifiers + [key])
+
+
+class Translator:
+    def __init__(self, input_path: Path) -> None:
+        self.input_path = input_path
+        self.include_files: list[str] = []
+        self.include_optional: list[str] = []
+        self.has_system_include = False
+        self.autostart: list[str] = []
+        self.environment: dict[str, str] = {}
+        self.general: dict[str, Any] = {}
+        self.appearance: dict[str, Any] = {}
+        self.colors: dict[str, Any] = {}
+        self.layout: dict[str, Any] = {}
+        self.layout_tables: dict[str, dict[str, Any]] = {}
+        self.input: dict[str, Any] = {}
+        self.screenshot: dict[str, Any] = {}
+        self.workspaces: dict[str, Any] = {}
+        self.keybinds: dict[str, Any] = {}
+        self.window_rules: list[dict[str, Any]] = []
+        self.layer_rules: list[dict[str, Any]] = []
+        self.outputs: dict[str, dict[str, Any]] = {}
+        self.workspace_rules: list[dict[str, Any]] = []
+        self.warnings: list[str] = []
+        self.seen_files: set[Path] = set()
+
+    def warn(self, message: str) -> None:
+        if message not in self.warnings:
+            self.warnings.append(message)
+
+    def add_include(self, path: str) -> None:
+        if path not in self.include_files:
+            self.include_files.append(path)
+
+    def add_optional_include(self, path: str) -> None:
+        if path not in self.include_optional:
+            self.include_optional.append(path)
+
+    def set_path(self, table: dict[str, Any], path: list[str], value: Any) -> None:
+        current = table
+        for key in path[:-1]:
+            nested = current.setdefault(key, {})
+            if not isinstance(nested, dict):
+                nested = {}
+                current[key] = nested
+            current = nested
+        current[path[-1]] = value
+
+    def translate(self) -> str:
+        if not self.input_path.is_file():
+            raise KdlError(f"niri configuration not found: {self.input_path}")
+        self.process_file(self.input_path)
+        if self.has_system_include and self.autostart:
+            self.merge_system_autostart()
+        return self.render()
+
+    def merge_system_autostart(self) -> None:
+        try:
+            data = tomllib.loads(SYSTEM_UMBRIEL_CONFIG.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return
+        entries = data.get("general", {}).get("autostart", [])
+        if not isinstance(entries, list):
+            return
+        merged: list[str] = []
+        for entry in entries:
+            if isinstance(entry, str) and entry not in merged:
+                merged.append(entry)
+        for entry in self.autostart:
+            if entry not in merged:
+                merged.append(entry)
+        self.autostart = merged
+
+    def process_file(self, path: Path) -> None:
+        resolved = path.expanduser().resolve()
+        if resolved in self.seen_files:
+            self.warn(f"skipping recursive include of {path}")
+            return
+        self.seen_files.add(resolved)
+        is_input = resolved == self.input_path.expanduser().resolve()
+        try:
+            text = resolved.read_text(encoding="utf-8")
+        except OSError as error:
+            if is_input:
+                raise KdlError(f"could not read {path}: {error}") from error
+            self.warn(f"could not read {path}: {error}")
+            return
+        try:
+            nodes = KdlParser(text, str(path)).parse()
+        except KdlError as error:
+            if is_input:
+                raise
+            self.warn(str(error))
+            return
+        self.process_nodes(nodes, resolved.parent)
+
+    def process_nodes(self, nodes: list[KdlNode], base_dir: Path) -> None:
+        for node in nodes:
+            method = getattr(self, f"handle_{node.name.replace('-', '_')}", None)
+            if method is None:
+                self.warn(f"unsupported niri node '{node.name}' (line {node.line})")
+                continue
+            method(node, base_dir)
+
+    # -- includes / startup / environment ---------------------------------
+
+    def handle_include(self, node: KdlNode, base_dir: Path) -> None:
+        if not node.args:
+            self.warn(f"include without a path (line {node.line})")
+            return
+        raw = str(node.args[0])
+        expanded = os.path.expandvars(os.path.expanduser(raw))
+        path = Path(expanded)
+        if not path.is_absolute():
+            path = (base_dir / path).resolve()
+        optional = bool(node.props.get("optional", False))
+        normalized = os.path.normpath(str(path))
+        if normalized == os.path.normpath(str(SYSTEM_NIRI_CONFIG)):
+            self.add_include(str(SYSTEM_UMBRIEL_CONFIG))
+            self.has_system_include = True
+            return
+        # The previous Harpy host generated harpy-display.kdl and Noctalia
+        # wrote noctalia.kdl; let the new Umbriel services own those paths
+        # instead of copying machine-generated modes into the user's config.
+        if path.name == "harpy-display.kdl":
+            self.add_optional_include("~/.config/umbriel/harpy-display.toml")
+            return
+        if path.name == "noctalia.kdl":
+            self.add_optional_include("~/.config/umbriel/noctalia.toml")
+            return
+        if not path.exists():
+            if not optional:
+                self.warn(f"included niri file does not exist: {raw}")
+            return
+        self.process_file(path)
+
+    def handle_spawn_at_startup(self, node: KdlNode, base_dir: Path) -> None:
+        if not node.args:
+            self.warn(f"spawn-at-startup without a command (line {node.line})")
+            return
+        parts = [
+            translate_command(scalar_string(arg)) for arg in node.args
+        ]
+        command = shlex.join(parts)
+        command = translate_command(command)
+        if command not in self.autostart:
+            self.autostart.append(command)
+
+    def handle_environment(self, node: KdlNode, base_dir: Path) -> None:
+        for child in node.children:
+            if not child.args:
+                self.warn(f"environment entry {child.name} has no value (line {child.line})")
+                continue
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", child.name):
+                self.warn(f"invalid environment variable name '{child.name}'")
+                continue
+            self.environment[child.name] = scalar_string(child.args[0])
+
+    # -- general / visuals -------------------------------------------------
+
+    def handle_debug(self, node: KdlNode, base_dir: Path) -> None:
+        for child in node.children:
+            if child.name == "honor-xdg-activation-with-invalid-serial":
+                if bool_arg(child, True):
+                    self.general["focus_on_activate"] = True
+            elif child.name == "disable-direct-scanout":
+                # The Harpy display include disables direct scanout per output;
+                # a custom config without it gets a comment in the output.
+                if bool_arg(child, True):
+                    self.general["_disable_direct_scanout"] = True
+            else:
+                self.warn(f"unsupported debug option '{child.name}'")
+
+    def handle_hotkey_overlay(self, node: KdlNode, base_dir: Path) -> None:
+        for child in node.children:
+            if child.name == "skip-at-startup":
+                if bool_arg(child, True):
+                    self.general["show_cheatsheet"] = False
+            else:
+                self.warn(f"unsupported hotkey-overlay option '{child.name}'")
+
+    def handle_prefer_no_csd(self, node: KdlNode, base_dir: Path) -> None:
+        self.appearance["prefer_no_csd"] = bool_arg(node, True)
+
+    def handle_screenshot_path(self, node: KdlNode, base_dir: Path) -> None:
+        self.warn(
+            "niri screenshot-path has no Umbriel 1.1 setting; "
+            "configure screenshots through the shell/portal"
+        )
+
+    def handle_xwayland_satellite(self, node: KdlNode, base_dir: Path) -> None:
+        self.warn(
+            "niri's xwayland-satellite block has no Umbriel equivalent; "
+            "Umbriel launches Xwayland itself"
+        )
+
+    # -- input / cursor ----------------------------------------------------
+
+    def handle_cursor(self, node: KdlNode, base_dir: Path) -> None:
+        cursor = self.input.setdefault("cursor", {})
+        for child in node.children:
+            if child.name == "xcursor-theme" and child.args:
+                cursor["theme"] = scalar_string(child.args[0])
+            elif child.name == "xcursor-size" and child.args:
+                cursor["size"] = int(child.args[0])
+            elif child.name == "hide-when-typing":
+                cursor["hide_when_typing"] = bool_arg(child, True)
+            elif child.name == "hide-after-inactive-ms" and child.args:
+                cursor["hide_timeout_ms"] = int(child.args[0])
+            else:
+                self.warn(f"unsupported cursor option '{child.name}'")
+
+    def handle_input(self, node: KdlNode, base_dir: Path) -> None:
+        for child in node.children:
+            name = child.name
+            if name == "mouse":
+                self.translate_mouse(child)
+            elif name == "touchpad":
+                self.translate_touchpad(child)
+            elif name == "keyboard":
+                self.translate_keyboard(child)
+            elif name == "focus-follows-mouse":
+                focus = self.input.setdefault("focus", {})
+                focus["follows_mouse"] = "sloppy"
+                max_scroll = child.props.get("max-scroll-amount")
+                if max_scroll is None and child.args:
+                    max_scroll = child.args[0]
+                if max_scroll is None:
+                    focus["follows_mouse_max_scroll"] = 0.0
+                else:
+                    fraction = percent_to_fraction(max_scroll)
+                    if fraction is None:
+                        self.warn(f"could not parse focus-follows-mouse max-scroll-amount {max_scroll!r}")
+                    else:
+                        focus["follows_mouse_max_scroll"] = fraction
+            elif name == "mod-key":
+                if child.args:
+                    raw = scalar_string(child.args[0]).lower()
+                    mod = {"super": "Super", "alt": "Alt", "ctrl": "Ctrl", "control": "Ctrl", "shift": "Shift"}.get(raw)
+                    if mod:
+                        self.general["mod_key"] = mod
+                    else:
+                        self.warn(f"unsupported mod-key {raw!r}")
+            elif name == "disable-power-key-handling":
+                pass  # Umbriel does not grab the power key.
+            elif name == "warp-mouse-to-focus":
+                self.input.setdefault("cursor", {})["follows_focus"] = bool_arg(child, True)
+            elif name == "workspace-auto-back-and-forth":
+                self.workspaces["back_and_forth"] = bool_arg(child, True)
+            elif name == "tablet":
+                self.translate_tablet(child)
+            elif name == "touch":
+                self.translate_touch(child)
+            else:
+                self.warn(f"unsupported input option '{name}'")
+
+    def translate_mouse(self, node: KdlNode) -> None:
+        mouse = self.input.setdefault("mouse", {})
+        for child in node.children:
+            if child.name == "accel-profile" and child.args:
+                mouse["accel_profile"] = scalar_string(child.args[0])
+            elif child.name == "accel-speed" and child.args:
+                mouse["sensitivity"] = float(child.args[0])
+            elif child.name == "natural-scroll":
+                mouse["natural_scroll"] = bool_arg(child, True)
+            elif child.name == "left-handed":
+                mouse["left_handed"] = bool_arg(child, True)
+            else:
+                self.warn(f"unsupported mouse option '{child.name}'")
+
+    def translate_touchpad(self, node: KdlNode) -> None:
+        touchpad = self.input.setdefault("touchpad", {})
+        for child in node.children:
+            if child.name == "tap":
+                touchpad["tap"] = bool_arg(child, True)
+            elif child.name in ("dwt", "disable-while-typing"):
+                touchpad["disable_while_typing"] = bool_arg(child, True)
+            elif child.name == "natural-scroll":
+                touchpad["natural_scroll"] = bool_arg(child, True)
+            elif child.name == "left-handed":
+                touchpad["left_handed"] = bool_arg(child, True)
+            elif child.name == "accel-profile" and child.args:
+                touchpad["accel_profile"] = scalar_string(child.args[0])
+            elif child.name == "accel-speed" and child.args:
+                touchpad["sensitivity"] = float(child.args[0])
+            elif child.name == "scroll-method" and child.args:
+                value = scalar_string(child.args[0])
+                touchpad["scroll_method"] = {
+                    "two-finger": "two_finger",
+                    "edge": "edge",
+                    "on-button-down": "none",
+                    "no-scroll": "none",
+                }.get(value, value)
+            elif child.name == "click-method" and child.args:
+                value = scalar_string(child.args[0])
+                touchpad["click_method"] = value.replace("-", "_")
+            elif child.name == "tap-button-map" and child.args:
+                touchpad["tap_button_map"] = scalar_string(child.args[0]).replace("-", "_")
+            elif child.name == "drag":
+                touchpad["tap_and_drag"] = bool_arg(child, True)
+            elif child.name == "drag-lock":
+                touchpad["drag_lock"] = "sticky" if bool_arg(child, True) else "off"
+            else:
+                self.warn(f"unsupported touchpad option '{child.name}'")
+
+    def translate_keyboard(self, node: KdlNode) -> None:
+        keyboard = self.input.setdefault("keyboard", {})
+        for child in node.children:
+            if child.name == "xkb":
+                for option in child.children:
+                    if option.name in ("layout", "variant", "options", "model") and option.args:
+                        keyboard[option.name] = scalar_string(option.args[0])
+                    elif option.name != "rules":
+                        self.warn(f"unsupported xkb option '{option.name}'")
+            elif child.name == "repeat-delay" and child.args:
+                keyboard["repeat_delay"] = int(child.args[0])
+            elif child.name == "repeat-rate" and child.args:
+                keyboard["repeat_rate"] = int(child.args[0])
+            elif child.name == "track-layout" and child.args:
+                keyboard["track_layout"] = scalar_string(child.args[0])
+            elif child.name == "numlock":
+                keyboard["numlock_toggle"] = bool_arg(child, True)
+            else:
+                self.warn(f"unsupported keyboard option '{child.name}'")
+
+    def translate_tablet(self, node: KdlNode) -> None:
+        tablet = self.input.setdefault("tablet", {})
+        for child in node.children:
+            if child.name == "map-to-output" and child.args:
+                tablet["map_to_output"] = scalar_string(child.args[0])
+            else:
+                self.warn(f"unsupported tablet option '{child.name}'")
+
+    def translate_touch(self, node: KdlNode) -> None:
+        touch = self.input.setdefault("touch", {})
+        for child in node.children:
+            if child.name == "map-to-output" and child.args:
+                touch["map_to_output"] = scalar_string(child.args[0])
+            else:
+                self.warn(f"unsupported touch option '{child.name}'")
+
+    # -- keybinds ----------------------------------------------------------
+
+    def handle_binds(self, node: KdlNode, base_dir: Path) -> None:
+        for bind in node.children:
+            chord = translate_chord(bind.name)
+            if chord is None:
+                self.warn(f"unsupported keybind chord '{bind.name}'")
+                continue
+            if not bind.children:
+                self.warn(f"keybind '{bind.name}' has no action")
+                continue
+            action_node = bind.children[0]
+            action = self.translate_action(action_node)
+            if action is None:
+                continue
+            options: dict[str, Any] = {}
+            if "allow-when-locked" in bind.props and bool(bind.props["allow-when-locked"]):
+                options["allow_when_locked"] = True
+            if "cooldown-ms" in bind.props:
+                try:
+                    options["cooldown_ms"] = int(bind.props["cooldown-ms"])
+                except (TypeError, ValueError):
+                    self.warn(f"invalid cooldown-ms on keybind '{bind.name}'")
+            if "repeat" in bind.props:
+                options["repeat"] = bool(bind.props["repeat"])
+            if "allow-when-inhibited" in bind.props and bool(bind.props["allow-when-inhibited"]):
+                options["allow_when_inhibited"] = True
+            if options:
+                entry: Any = {"action": action, **options}
+            else:
+                entry = action
+            if chord in self.keybinds:
+                self.warn(f"duplicate keybind chord '{chord}' overwritten")
+            self.keybinds[chord] = entry
+
+    def translate_action(self, node: KdlNode) -> str | None:
+        name = node.name
+        if name in ("spawn", "spawn-sh"):
+            if not node.args:
+                self.warn(f"{name} action without a command")
+                return None
+            if name == "spawn-sh":
+                command = translate_command(scalar_string(node.args[0]))
+            else:
+                command = translate_command(
+                    shlex.join(scalar_string(arg) for arg in node.args)
+                )
+            if not command:
+                self.warn("empty spawn command")
+                return None
+            return f"spawn {command}"
+        if name == "set-column-width" or name == "set-window-width":
+            if not node.args:
+                return None
+            fraction = percent_to_fraction(node.args[0])
+            if fraction is None:
+                self.warn(f"invalid {name} value {node.args[0]!r}")
+                return None
+            return f"window-set-primary-extent {fraction:.3f}".rstrip("0").rstrip(".")
+        if name == "set-window-height":
+            if not node.args:
+                return None
+            fraction = percent_to_fraction(node.args[0])
+            if fraction is None:
+                self.warn(f"invalid {name} value {node.args[0]!r}")
+                return None
+            return f"window-set-secondary-extent {fraction:.3f}".rstrip("0").rstrip(".")
+        if name in ("focus-workspace", "move-window-to-workspace", "move-column-to-workspace"):
+            if not node.args:
+                self.warn(f"{name} requires a workspace argument")
+                return None
+            target = scalar_string(node.args[0])
+            action = NIRI_ACTION_MAP.get(name, name)
+            if target.isdigit():
+                return f"{action} --index {target}"
+            return f"{action} {shlex.quote(target)}"
+        mapped = NIRI_ACTION_MAP.get(name)
+        if mapped is None:
+            self.warn(f"unsupported niri action '{name}' skipped")
+            return None
+        # Several mapped actions need a trailing argument from the niri node.
+        if name in ("window-set-primary-extent", "window-set-secondary-extent") and node.args:
+            fraction = percent_to_fraction(node.args[0])
+            if fraction is not None:
+                return f"{mapped} {fraction:.3f}".rstrip("0").rstrip(".")
+        return mapped
+
+    # -- layout / appearance ----------------------------------------------
+
+    def handle_layout(self, node: KdlNode, base_dir: Path) -> None:
+        scr = self.layout_tables.setdefault("scrolling", {})
+        tabs = self.layout_tables.setdefault("tabs", {})
+        for child in node.children:
+            name = child.name
+            if name == "gaps" and child.args:
+                try:
+                    self.layout["gap"] = int(float(child.args[0]))
+                except (TypeError, ValueError):
+                    self.warn(f"invalid gaps value {child.args[0]!r}")
+            elif name == "default-column-width":
+                self.map_size_block(child, scr, "default_extent_fraction", "default_scrolling_extent_px")
+            elif name == "center-focused-column" and child.args:
+                value = scalar_string(child.args[0]).replace("-", "_")
+                scr["center_focused"] = value
+            elif name == "preset-column-widths":
+                presets = []
+                for entry in child.children:
+                    if entry.name == "proportion" and entry.args:
+                        try:
+                            presets.append(float(entry.args[0]))
+                        except (TypeError, ValueError):
+                            pass
+                if presets:
+                    self.layout["extent_presets"] = presets
+            elif name == "preset-window-heights":
+                self.warn("preset-window-heights has no Umbriel equivalent; skipped")
+            elif name == "default-column-display" and child.args:
+                tabs["default_display"] = scalar_string(child.args[0])
+            elif name == "always-center-single-column":
+                scr["center_underfull_strip"] = bool_arg(child, True)
+            elif name == "border":
+                self.map_border(child)
+            elif name == "focus-ring":
+                self.map_focus_ring(child)
+            elif name == "shadow":
+                self.map_shadow(child)
+            elif name == "struts":
+                struts = self.layout.setdefault("struts", {})
+                for side in ("left", "right", "top", "bottom"):
+                    entry = next((c for c in child.children if c.name == side), None)
+                    if entry and entry.args:
+                        try:
+                            struts[side] = int(entry.args[0])
+                        except (TypeError, ValueError):
+                            pass
+            elif name == "background-color" and child.args:
+                self.colors["background"] = scalar_string(child.args[0])
+            elif name == "empty-workspace-above-first":
+                self.workspaces["empty_above"] = bool_arg(child, True)
+            elif name in ("insert-hint",):
+                pass
+            else:
+                self.warn(f"unsupported layout option '{name}'")
+
+    def map_size_block(
+        self, node: KdlNode, table: dict[str, Any], fraction_key: str, px_key: str
+    ) -> None:
+        for entry in node.children:
+            if entry.name == "proportion" and entry.args:
+                try:
+                    table[fraction_key] = float(entry.args[0])
+                except (TypeError, ValueError):
+                    self.warn(f"invalid proportion value {entry.args[0]!r}")
+            elif entry.name == "fixed" and entry.args:
+                try:
+                    table[px_key] = int(float(entry.args[0]))
+                except (TypeError, ValueError):
+                    self.warn(f"invalid fixed size value {entry.args[0]!r}")
+
+    def map_border(self, node: KdlNode) -> None:
+        for child in node.children:
+            if child.name == "width" and child.args:
+                try:
+                    self.appearance["border_width"] = int(float(child.args[0]))
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "active-color" and child.args:
+                self.set_path(self.colors, ["border", "focused"], scalar_string(child.args[0]))
+            elif child.name == "inactive-color" and child.args:
+                self.set_path(self.colors, ["border", "unfocused"], scalar_string(child.args[0]))
+            elif child.name == "off":
+                self.appearance["border_width"] = 0
+            elif child.name == "on":
+                pass
+            else:
+                self.warn(f"unsupported border option '{child.name}'")
+
+    def map_focus_ring(self, node: KdlNode) -> None:
+        for child in node.children:
+            if child.name == "width" and child.args:
+                try:
+                    self.appearance["outer_border_width"] = int(float(child.args[0]))
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "active-color" and child.args:
+                self.set_path(self.colors, ["border", "outer"], scalar_string(child.args[0]))
+            elif child.name == "off":
+                self.appearance["outer_border_width"] = 0
+            elif child.name == "on":
+                pass
+            else:
+                self.warn(f"unsupported focus-ring option '{child.name}'")
+
+    def map_shadow(self, node: KdlNode) -> None:
+        shadow = self.appearance.setdefault("shadow", {})
+        for child in node.children:
+            if child.name == "on":
+                shadow["enabled"] = True
+            elif child.name == "off":
+                shadow["enabled"] = False
+            elif child.name == "softness" and child.args:
+                try:
+                    shadow["softness"] = int(float(child.args[0]))
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "offset" and len(child.args) >= 2:
+                try:
+                    shadow["offset_x"] = int(float(child.args[0]))
+                    shadow["offset_y"] = int(float(child.args[1]))
+                except (TypeError, ValueError):
+                    pass
+            else:
+                self.warn(f"unsupported shadow option '{child.name}'")
+
+    # -- rules -------------------------------------------------------------
+
+    def handle_window_rule(self, node: KdlNode, base_dir: Path) -> None:
+        rule: dict[str, Any] = {}
+        match: dict[str, Any] = {}
+        floating = False
+        column_size: dict[str, Any] = {}
+        window_height: dict[str, Any] = {}
+        position: dict[str, Any] = {}
+        for child in node.children:
+            name = child.name
+            if name == "match":
+                self.map_window_match(child, match)
+            elif name == "open-floating":
+                floating = bool_arg(child, True)
+            elif name == "default-column-width":
+                column_size = self.parse_size_block(child)
+            elif name == "default-window-height":
+                window_height = self.parse_size_block(child)
+            elif name == "default-floating-position":
+                self.parse_floating_position(child, position)
+            elif name == "geometry-corner-radius" and child.args:
+                try:
+                    rule["corner_radius"] = int(float(child.args[0]))
+                except (TypeError, ValueError):
+                    pass
+            elif name == "opacity" and child.args:
+                try:
+                    rule["opacity"] = float(child.args[0])
+                except (TypeError, ValueError):
+                    pass
+            elif name == "clip-to-geometry" or name == "draw-border-with-background":
+                pass
+            elif name == "background-color" and child.args:
+                self.warn("window-rule background-color is not mapped; use opacity/blur rules")
+            elif name in ("border", "focus-ring", "shadow", "tab-indicator"):
+                self.warn(f"window-rule {name} has no direct Umbriel equivalent; skipped")
+            else:
+                self.warn(f"unsupported window-rule option '{name}'")
+        if floating:
+            rule["default_floating"] = True
+        if column_size or window_height:
+            if floating:
+                size: dict[str, Any] = {}
+                if "proportion" in column_size:
+                    size["width"] = float(column_size["proportion"])
+                if "proportion" in window_height:
+                    size["height"] = float(window_height["proportion"])
+                if size:
+                    rule["default_floating_size"] = size
+                size_px: dict[str, Any] = {}
+                if "fixed" in column_size:
+                    size_px["width"] = int(column_size["fixed"])
+                if "fixed" in window_height:
+                    size_px["height"] = int(window_height["fixed"])
+                if size_px:
+                    rule["default_floating_size_px"] = size_px
+            else:
+                if "proportion" in column_size:
+                    rule["default_scrolling_extent"] = float(column_size["proportion"])
+                if "fixed" in column_size:
+                    rule["default_scrolling_extent_px"] = int(column_size["fixed"])
+                if window_height:
+                    self.warn("default-window-height applies to floating windows in Umbriel; skipped")
+        if position:
+            rule["default_position"] = position
+        if match:
+            rule["match"] = match
+        if not rule or (set(rule) == {"match"}):
+            self.warn(f"window-rule with no translatable settings skipped (line {node.line})")
+            return
+        self.window_rules.append(rule)
+
+    def map_window_match(self, node: KdlNode, match: dict[str, Any]) -> None:
+        props = dict(node.props)
+        # Some users write match arguments as positional key/value pairs; keep
+        # the normal property form and ignore anything unknown.
+        for key, value in props.items():
+            if key == "app-id":
+                match["app_id"] = scalar_string(value)
+            elif key == "title":
+                match["title"] = scalar_string(value)
+            elif key == "workspace":
+                match["workspace"] = value
+            elif key == "output":
+                match["output"] = scalar_string(value)
+            elif key == "is-floating":
+                match["is_floating"] = bool(value)
+            elif key in ("is-active", "is-focused"):
+                match["is_focused"] = bool(value)
+            elif key == "is-tiled":
+                match["is_floating"] = not bool(value)
+            elif key == "is-window-cast-target":
+                match["is_cast_target"] = bool(value)
+            elif key == "at-startup":
+                match["at_startup"] = bool(value)
+            else:
+                self.warn(f"unsupported window match key '{key}'")
+
+    @staticmethod
+    def parse_size_block(node: KdlNode) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for entry in node.children:
+            if entry.name in ("proportion", "fixed") and entry.args:
+                try:
+                    result[entry.name] = float(entry.args[0])
+                except (TypeError, ValueError):
+                    pass
+        return result
+
+    def parse_floating_position(self, node: KdlNode, position: dict[str, Any]) -> None:
+        relative = "top-left"
+        for child in node.children:
+            if child.name == "x" and child.args:
+                try:
+                    position["x"] = int(float(child.args[0]))
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "y" and child.args:
+                try:
+                    position["y"] = int(float(child.args[0]))
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "relative-to" and child.args:
+                relative = scalar_string(child.args[0])
+        position["anchor"] = ANCHOR_MAP.get(relative, "top_left")
+        if "x" not in position:
+            position["x"] = 0
+        if "y" not in position:
+            position["y"] = 0
+
+    def handle_layer_rule(self, node: KdlNode, base_dir: Path) -> None:
+        rule: dict[str, Any] = {}
+        match: dict[str, Any] = {}
+        for child in node.children:
+            if child.name == "match":
+                for key, value in child.props.items():
+                    if key == "namespace":
+                        match["namespace"] = scalar_string(value)
+                    else:
+                        self.warn(f"unsupported layer match key '{key}'")
+            elif child.name == "opacity" and child.args:
+                try:
+                    rule["opacity"] = float(child.args[0])
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "block-out-from":
+                rule["block_capture"] = True
+            elif child.name == "place-within-backdrop":
+                self.warn("layer-rule place-within-backdrop has no Umbriel equivalent; skipped")
+            elif child.name == "shadow":
+                self.warn("layer-rule shadow has no direct Umbriel equivalent; skipped")
+            else:
+                self.warn(f"unsupported layer-rule option '{child.name}'")
+        if match:
+            rule["match"] = match
+        if not rule or set(rule) == {"match"}:
+            return
+        # Umbriel layer rules have no opacity key; skip it if it was the only one.
+        if set(rule) <= {"match", "opacity"}:
+            self.warn("layer-rule opacity has no Umbriel equivalent; rule skipped")
+            return
+        rule.pop("opacity", None)
+        self.layer_rules.append(rule)
+
+    # -- outputs / workspaces ---------------------------------------------
+
+    def handle_output(self, node: KdlNode, base_dir: Path) -> None:
+        if not node.args:
+            self.warn("output block without an output name")
+            return
+        name = scalar_string(node.args[0])
+        output = self.outputs.setdefault(name, {})
+        for child in node.children:
+            if child.name == "mode" and child.args:
+                output["mode"] = scalar_string(child.args[0])
+            elif child.name == "scale" and child.args:
+                try:
+                    output["scale"] = float(child.args[0])
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "position" and len(child.args) >= 2:
+                try:
+                    output["position"] = [int(child.args[0]), int(child.args[1])]
+                except (TypeError, ValueError):
+                    pass
+            elif child.name == "transform" and child.args:
+                value = scalar_string(child.args[0])
+                output["transform"] = TRANSFORM_MAP.get(value, value)
+            elif child.name == "variable-refresh-rate":
+                value: Any = True if not child.args else child.args[0]
+                if isinstance(value, bool):
+                    output["vrr"] = "always" if value else "disabled"
+                else:
+                    text = scalar_string(value)
+                    output["vrr"] = {
+                        "true": "always",
+                        "false": "disabled",
+                        "on-demand": "fullscreen",
+                        "always": "always",
+                        "off": "disabled",
+                    }.get(text, text)
+            elif child.name == "focus-at-startup":
+                output["focus_at_startup"] = bool_arg(child, True)
+            elif child.name == "direct-scanout":
+                output["direct_scanout"] = bool_arg(child, True)
+            elif child.name == "background-color":
+                self.warn("output background-color is global in Umbriel; skipped")
+            elif child.name == "hot-corners":
+                self.warn("output hot-corners is global in Umbriel; skipped")
+            else:
+                self.warn(f"unsupported output option '{child.name}'")
+        if not output:
+            self.outputs.pop(name, None)
+
+    def handle_workspace(self, node: KdlNode, base_dir: Path) -> None:
+        if not node.args:
+            self.warn("workspace block without a name")
+            return
+        rule: dict[str, Any] = {"name": scalar_string(node.args[0])}
+        for child in node.children:
+            if child.name == "open-on-output" and child.args:
+                rule["home_output"] = scalar_string(child.args[0])
+            else:
+                self.warn(f"unsupported workspace option '{child.name}'")
+        self.workspace_rules.append(rule)
+
+    # -- TOML rendering ----------------------------------------------------
+
+    def render(self) -> str:
+        lines: list[str] = [
+            f"# Translated from {self.input_path} by harpy-niri-to-umbriel.",
+            "# Review the result before starting Umbriel; unsupported niri options",
+            "# are listed in comments at the end of this file.",
+            "",
+        ]
+        if self.include_files:
+            lines.append("[include]")
+            lines.append(f"files = {toml_value(self.include_files)}")
+            lines.append("")
+        optional_includes = list(self.include_optional)
+        if self.has_system_include:
+            optional_includes = [
+                path for path in optional_includes
+                if path not in SYSTEM_OPTIONAL_INCLUDES
+            ]
+        if optional_includes:
+            lines.append("[include.optional]")
+            lines.append(f"files = {toml_value(optional_includes)}")
+            lines.append("")
+
+        general = {k: v for k, v in self.general.items() if not k.startswith("_")}
+        if self.autostart:
+            general["autostart"] = self.autostart
+        self.emit_table(lines, ["general"], general)
+        if self.environment:
+            lines.append("[environment]")
+            for key, value in self.environment.items():
+                lines.append(f"{toml_key(key)} = {toml_value(value)}")
+            lines.append("")
+        self.emit_table(lines, ["appearance"], self.appearance)
+        self.emit_table(lines, ["colors"], self.colors)
+        if self.input:
+            self.emit_table(lines, ["input"], self.input)
+        if self.layout:
+            self.emit_table(lines, ["layout"], self.layout)
+        for name, table in self.layout_tables.items():
+            if table:
+                self.emit_table(lines, ["layout", name], table)
+        self.emit_table(lines, ["screenshot"], self.screenshot)
+        self.emit_table(lines, ["workspaces"], self.workspaces)
+
+        for rule in self.window_rules:
+            lines.append("[[window_rule]]")
+            match = rule.get("match", {})
+            for key, value in match.items():
+                lines.append(f"match.{toml_key(key)} = {toml_value(value)}")
+            for key, value in rule.items():
+                if key == "match":
+                    continue
+                lines.append(f"{toml_key(key)} = {toml_value(value)}")
+            lines.append("")
+        for rule in self.layer_rules:
+            lines.append("[[layer_rule]]")
+            match = rule.get("match", {})
+            for key, value in match.items():
+                lines.append(f"match.{toml_key(key)} = {toml_value(value)}")
+            for key, value in rule.items():
+                if key == "match":
+                    continue
+                lines.append(f"{toml_key(key)} = {toml_value(value)}")
+            lines.append("")
+        for name, table in self.outputs.items():
+            lines.append(f"[output.{toml_key(name)}]")
+            for key, value in table.items():
+                lines.append(f"{toml_key(key)} = {toml_value(value)}")
+            lines.append("")
+        for rule in self.workspace_rules:
+            lines.append("[[workspace]]")
+            for key, value in rule.items():
+                lines.append(f"{toml_key(key)} = {toml_value(value)}")
+            lines.append("")
+        if self.keybinds:
+            lines.append("[keybinds]")
+            for chord, value in self.keybinds.items():
+                lines.append(f"{toml_key(chord)} = {toml_value(value)}")
+            lines.append("")
+
+        notes = list(self.warnings)
+        if self.general.get("_disable_direct_scanout"):
+            notes.append(
+                "disable-direct-scanout: the Harpy display include sets "
+                "direct_scanout = false per output; add it to your [output.*] sections"
+            )
+        if notes:
+            lines.append("# Translation notes:")
+            for note in notes:
+                lines.append(f"# - {note.replace(chr(10), ' ')}")
+            lines.append("")
+        return "\n".join(lines)
+
+    def emit_table(self, lines: list[str], path: list[str], table: dict[str, Any]) -> None:
+        if not table:
+            return
+        scalars = {k: v for k, v in table.items() if not isinstance(v, dict)}
+        nested = {k: v for k, v in table.items() if isinstance(v, dict)}
+        if scalars:
+            header = ".".join(toml_key(part) for part in path)
+            lines.append(f"[{header}]")
+            for key, value in scalars.items():
+                lines.append(f"{toml_key(key)} = {toml_value(value)}")
+            lines.append("")
+        for key, value in nested.items():
+            self.emit_table(lines, path + [key], value)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Translate an existing niri KDL configuration to Umbriel TOML."
+    )
+    parser.add_argument(
+        "--input",
+        default=str(Path.home() / ".config/niri/config.kdl"),
+        help="niri config.kdl to read (default: ~/.config/niri/config.kdl)",
+    )
+    parser.add_argument(
+        "--output",
+        default=str(Path.home() / ".config/umbriel/config.toml"),
+        help="Umbriel config.toml to write (default: ~/.config/umbriel/config.toml)",
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="overwrite an existing output file"
+    )
+    parser.add_argument(
+        "--stdout", action="store_true", help="print the translated TOML instead of writing"
+    )
+    parser.add_argument("--quiet", action="store_true", help="suppress the success message")
+    args = parser.parse_args(argv)
+
+    input_path = Path(args.input).expanduser()
+    output_path = Path(args.output).expanduser()
+    translator = Translator(input_path)
+    try:
+        text = translator.translate()
+    except KdlError as error:
+        print(f"harpy-niri-to-umbriel: {error}", file=sys.stderr)
+        return 1
+    for warning in translator.warnings:
+        print(f"harpy-niri-to-umbriel: warning: {warning}", file=sys.stderr)
+    if args.stdout:
+        sys.stdout.write(text)
+        return 0
+    if output_path.exists() and not args.force:
+        print(
+            f"harpy-niri-to-umbriel: {output_path} already exists; use --force to overwrite",
+            file=sys.stderr,
+        )
+        return 1
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output_path.with_name(f"{output_path.name}.tmp.{os.getpid()}")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, output_path)
+    if not args.quiet:
+        print(f"harpy-niri-to-umbriel: wrote {output_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

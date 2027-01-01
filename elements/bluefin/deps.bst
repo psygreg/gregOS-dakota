@@ -6,9 +6,9 @@ kind: stack
 depends:
   - gnome-build-meta.bst:gnomeos-deps/deps.bst
 
-  # gregOS desktop/runtime additions (pinned boot layer is separate)
-  - gregos/userspace-payload.bst
-  - gregos/overlay.bst
+  # Harpy desktop/runtime additions (pinned boot layer is separate)
+  - harpy/userspace-payload.bst
+  - harpy/overlay.bst
 
   - bluefin/brew.bst
   - bluefin/brew-tarball.bst
@@ -162,9 +162,9 @@ depends:
       (>):
       # Docker Engine + compose/buildx plugins for the server variants.
       # Podman and distrobox stay installed for rootless/container workflows.
-      - gregos/docker.bst
+      - harpy/docker.bst
       # Tailscale-only SSH zone, enabled sshd, and lingering for user services.
-      - gregos/server-config.bst
+      - harpy/server-config.bst
       # Docker's bridge network rules use iptables; nftables comes from
       # gnomeos-deps/deps.bst.
       - freedesktop-sdk.bst:components/iptables.bst

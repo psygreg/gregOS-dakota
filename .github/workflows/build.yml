@@ -1,10 +1,10 @@
-name: Build gregOS Dakota
+name: Build Harpy
 
 on:
   pull_request:
     branches: [main]
   schedule:
-    - cron: "40 4 * * 2"  # 4:40am UTC every Tuesday, same slot as gregOS
+    - cron: "40 4 * * 2"  # 4:40am UTC every Tuesday, same slot as Harpy
   push:
     branches: [main]
     paths-ignore:
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 env:
-  IMAGE_NAME: gregos-dakota
+  IMAGE_NAME: harpy
   IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
   BUILD_GAMING: "true"
   # Verification only: the boot layer is copied from the pinned upstream signed
@@ -22,7 +22,7 @@ env:
   BUILD_SECURE_BOOT_SIGNING: "true"
 
 concurrency:
-  group: gregos-dakota-build-global
+  group: harpy-build-global
   cancel-in-progress: false
 
 permissions:
@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   build:
-    name: Build gregOS Dakota (AMD/Intel + NVIDIA + server variants)
+    name: Build Harpy (AMD/Intel + NVIDIA + server variants)
     runs-on: [self-hosted]
     timeout-minutes: 1440
     env:
@@ -74,8 +74,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(uname -m)" == "x86_64" ]] || { echo "gregOS Dakota images require x86_64" >&2; exit 1; }
-          BUILDER="gregos-builder"
+          [[ "$(uname -m)" == "x86_64" ]] || { echo "Harpy images require x86_64" >&2; exit 1; }
+          BUILDER="harpy-builder"
           docker rm -f "$BUILDER" >/dev/null 2>&1 || true
 
           # The runner itself is an unprivileged rootless-Docker container.
@@ -90,25 +90,21 @@ jobs:
           # Persistent cache directory mounted from the runner compose file.
           host_permacache="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/permacache"}}{{.Source}}{{end}}{{end}}' "$(hostname)")"
           [[ -n "$host_permacache" ]] || { echo "Runner /permacache is not mounted; add ./permacache:/permacache to the runner compose and recreate it" >&2; exit 1; }
-          mkdir -p /permacache/buildstream /permacache/boot /permacache/payload
-          [[ -w /permacache/buildstream && -w /permacache/boot && -w /permacache/payload ]] \
+          mkdir -p /permacache/buildstream /permacache/containers /permacache/scratch \
+            /permacache/boot /permacache/payload
+          [[ -w /permacache/buildstream && -w /permacache/containers && -w /permacache/scratch \
+             && -w /permacache/boot && -w /permacache/payload ]] \
             || { echo "/permacache is not writable by the runner" >&2; exit 1; }
 
-          # Podman storage and chunkify scratch MUST NOT use the SMB/CIFS hdd1
-          # share. CIFS rounds timestamps (e.g. 123456789 ns -> 123456700 ns),
-          # which makes the exact os-release metadata check in
-          # ownership_metadata.py reject an otherwise valid export. Keep them
-          # on the Docker host's local filesystem; Docker resolves these paths
-          # on the host, not inside this runner container.
-          host_local_root="/var/home/psygreg/.cache/gregos-runner"
-          host_containers="${host_local_root}/containers"
-          host_scratch="${host_local_root}/work"
-          docker run --rm --entrypoint mkdir \
-            -v "$host_containers:/var/lib/containers" \
-            -v "$host_scratch:/var/tmp" \
-            myoung34/github-runner:latest -p /var/lib/containers /var/tmp
+          # Rootful Podman storage and chunkify/pipeline scratch stay under the
+          # runner's /permacache bind mount on the data disk. The build host's
+          # OS SSD is too small for image layers, overlay copy-ups and OCI
+          # output. Docker resolves these host paths, not paths inside the
+          # runner container.
+          host_containers="${host_permacache}/containers"
+          host_scratch="${host_permacache}/scratch"
 
-          rm -rf /tmp/github-runner/.gregos-cache /tmp/github-runner/.gregos-containers /tmp/github-runner/.gregos-scratch
+          rm -rf /tmp/github-runner/.harpy-cache /tmp/github-runner/.harpy-containers /tmp/github-runner/.harpy-scratch
 
           docker run -d --name "$BUILDER" --privileged \
             --entrypoint sleep \
@@ -235,7 +231,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          docker exec -i "$BUILDER_CONTAINER" bash -c 'cat > /var/tmp/gregos-pipeline.sh' <<'PIPELINE'
+          docker exec -i "$BUILDER_CONTAINER" bash -c 'cat > /var/tmp/harpy-pipeline.sh' <<'PIPELINE'
           #!/usr/bin/env bash
           set -euo pipefail
           if [ "${BUILD_SERVER:-false}" = "true" ]; then
@@ -284,7 +280,6 @@ jobs:
           done
           for image in "${images[@]}"; do
             just chunkify "localhost/${image}:latest"
-            podman image prune -f >/dev/null || true
           done
           for image in "${images[@]}"; do
             BUILD_IMAGE_NAME="${image}" just lint
@@ -292,10 +287,10 @@ jobs:
           PIPELINE
 
           docker exec -e GITHUB_WORKSPACE="${GITHUB_WORKSPACE}" "$BUILDER_CONTAINER" bash -euo pipefail -c '
-            chmod 0755 /var/tmp/gregos-pipeline.sh
-            rm -rf /var/tmp/gregos-desktop /var/tmp/gregos-server
-            cp -a "$GITHUB_WORKSPACE" /var/tmp/gregos-desktop
-            cp -a "$GITHUB_WORKSPACE" /var/tmp/gregos-server
+            chmod 0755 /var/tmp/harpy-pipeline.sh
+            rm -rf /var/tmp/harpy-desktop /var/tmp/harpy-server
+            cp -a "$GITHUB_WORKSPACE" /var/tmp/harpy-desktop
+            cp -a "$GITHUB_WORKSPACE" /var/tmp/harpy-server
             # BuildStream rotates "$logdir/_casd" without locking: it lists
             # the directory and removes the oldest logs. Two concurrent bst
             # processes sharing the default logdir race on those removals and
@@ -303,16 +298,16 @@ jobs:
             # variant its own log directory (inside its /src mount) so the
             # desktop and server pipelines never rotate the same files.
             for variant in desktop server; do
-              printf "logdir: /src/.bst-logs\n" >> "/var/tmp/gregos-${variant}/ci/buildstream.conf"
+              printf "logdir: /src/.bst-logs\n" >> "/var/tmp/harpy-${variant}/ci/buildstream.conf"
             done
-            rm -rf /var/tmp/gregos-desktop/.bst \
-                   /var/tmp/gregos-desktop/.build-out \
-                   /var/tmp/gregos-desktop/.build-ownership \
-                   /var/tmp/gregos-desktop/.build-ownership-source \
-                   /var/tmp/gregos-server/.bst \
-                   /var/tmp/gregos-server/.build-out \
-                   /var/tmp/gregos-server/.build-ownership \
-                   /var/tmp/gregos-server/.build-ownership-source
+            rm -rf /var/tmp/harpy-desktop/.bst \
+                   /var/tmp/harpy-desktop/.build-out \
+                   /var/tmp/harpy-desktop/.build-ownership \
+                   /var/tmp/harpy-desktop/.build-ownership-source \
+                   /var/tmp/harpy-server/.bst \
+                   /var/tmp/harpy-server/.build-out \
+                   /var/tmp/harpy-server/.build-ownership \
+                   /var/tmp/harpy-server/.build-ownership-source
           '
 
           run_variant() {
@@ -328,7 +323,7 @@ jobs:
                 -e OCI_IMAGE_CREATED="$OCI_IMAGE_CREATED" \
                 -e OCI_IMAGE_REVISION="$OCI_IMAGE_REVISION" \
                 -e OCI_IMAGE_VERSION="$OCI_IMAGE_VERSION" \
-                "$BUILDER_CONTAINER" /var/tmp/gregos-pipeline.sh </dev/null 2>&1 \
+                "$BUILDER_CONTAINER" /var/tmp/harpy-pipeline.sh </dev/null 2>&1 \
                 | python3 "${GITHUB_WORKSPACE}/scripts/ci_tee.py" \
                     --log "$log" --prefix "[${variant}] "
               echo "${PIPESTATUS[0]}" > "$rc"
@@ -336,8 +331,8 @@ jobs:
             echo "$!" > "${RUNNER_TEMP}/pipeline-${variant}.pid"
           }
 
-          run_variant desktop /var/tmp/gregos-desktop false
-          run_variant server /var/tmp/gregos-server true
+          run_variant desktop /var/tmp/harpy-desktop false
+          run_variant server /var/tmp/harpy-server true
 
           failed=0
           for variant in desktop server; do
@@ -362,9 +357,13 @@ jobs:
       - name: Prune superseded cache entries
         if: always()
         run: |
-          builder="${BUILDER_CONTAINER:-gregos-builder}"
+          builder="${BUILDER_CONTAINER:-harpy-builder}"
           if docker container inspect "$builder" >/dev/null 2>&1; then
             docker exec -w "$GITHUB_WORKSPACE" "$builder" just prune-cache || true
+            # Prune only after both parallel pipelines finish: a global prune
+            # racing their tag/cleanup operations can delete a dangling image
+            # another pipeline still references.
+            docker exec "$builder" podman image prune -f >/dev/null 2>&1 || true
           fi
 
       - name: Login to GHCR
@@ -464,7 +463,7 @@ jobs:
             --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}-server-nvidia@${SERVER_NVIDIA_DIGEST}"
 
       # Leave nothing transient behind on the self-hosted runner. Persistent
-      # upstream caches in /permacache/{buildstream,boot,payload} are kept
+      # caches in /permacache/{buildstream,containers,boot,payload} are kept
       # across runs; the local Podman store keeps reusable base images. Build
       # images, chunkify scratch, workspace outputs and the privileged builder
       # container are removed.
@@ -473,7 +472,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          builder="${BUILDER_CONTAINER:-gregos-builder}"
+          builder="${BUILDER_CONTAINER:-harpy-builder}"
           if docker container inspect "$builder" >/dev/null 2>&1; then
             docker exec -w "$GITHUB_WORKSPACE" "$builder" bash -lc '
               set +e
@@ -493,21 +492,22 @@ jobs:
           fi
           docker rm -f "$builder" >/dev/null 2>&1 || true
 
-          for d in /permacache/scratch/gregos-chunkify-* \
-                   /permacache/scratch/tmp.*; do
+          for d in /permacache/scratch/harpy-chunkify-* \
+                   /permacache/scratch/tmp.* \
+                   /permacache/containers/harpy-chunkify-*; do
             [ -e "$d" ] || continue
             chmod -R u+rwX "$d" 2>/dev/null || true
             rm -rf "$d" 2>/dev/null || true
           done
-          rm -rf /tmp/github-runner/.gregos-cache \
-            /tmp/github-runner/.gregos-containers \
-            /tmp/github-runner/.gregos-scratch
+          rm -rf /tmp/github-runner/.harpy-cache \
+            /tmp/github-runner/.harpy-containers \
+            /tmp/github-runner/.harpy-scratch
           rm -rf .build-out .build-ownership .build-ownership-source .bst logs
           rm -rf files/fakecap/fakecap-restore
           rm -rf files/upstream-boot/default/root files/upstream-boot/nvidia/root
           mkdir -p files/upstream-boot/default/root files/upstream-boot/nvidia/root
           touch files/upstream-boot/default/root/.keep files/upstream-boot/nvidia/root/.keep
-          find files/gregos-payload/root -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+          find files/harpy-payload/root -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
           rm -f files/boot-keys/private/secure-boot.key
           rm -f "${RUNNER_TEMP}"/prepull-*.log \
             "${RUNNER_TEMP}"/pipeline-*.log "${RUNNER_TEMP}"/pipeline-*.rc "${RUNNER_TEMP}"/pipeline-*.pid
