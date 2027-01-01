@@ -44,34 +44,31 @@ def artifact_ref(name: str, key: str, base_project: str) -> str | None:
 
 
 def active_refs(args: argparse.Namespace) -> set[str]:
-    # Resolve desktop and server graphs: the server option changes the cache
-    # keys of fork elements that conditionally depend on it, and both sets of
-    # artifacts must survive a prune because CI builds and pushes all four
-    # images from the same persistent cache.
+    # Resolve all four explicit targets in one graph so desktop/server and
+    # standard/NVIDIA artifacts all survive a prune; CI builds and pushes all
+    # four images from the same persistent cache.
     refs: set[str] = set()
     base = project_name(args.project_root)
-    for server in ("false", "true"):
-        command = [
-            "bst", "--no-colors", "--no-interactive",
-            "--config", args.config,
-            "-o", "gaming", args.gaming,
-            "-o", "server", server,
-            "-o", "secure_boot_signing", args.secure_boot_signing,
-            "show", "--deps", "all", "--format", "%{name}=%{full-key}",
-            *args.target,
-        ]
-        result = subprocess.run(command, cwd=args.project_root, text=True, capture_output=True)
-        if result.returncode != 0:
-            sys.stderr.write(result.stdout)
-            sys.stderr.write(result.stderr)
-            raise SystemExit(f"bst show failed with exit code {result.returncode}")
-        for line in result.stdout.splitlines():
-            name, separator, key = line.partition("=")
-            if not separator:
-                continue
-            ref = artifact_ref(name.strip(), key.strip(), base)
-            if ref:
-                refs.add(ref)
+    command = [
+        "bst", "--no-colors", "--no-interactive",
+        "--config", args.config,
+        "-o", "gaming", args.gaming,
+        "-o", "secure_boot_signing", args.secure_boot_signing,
+        "show", "--deps", "all", "--format", "%{name}=%{full-key}",
+        *args.target,
+    ]
+    result = subprocess.run(command, cwd=args.project_root, text=True, capture_output=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stdout)
+        sys.stderr.write(result.stderr)
+        raise SystemExit(f"bst show failed with exit code {result.returncode}")
+    for line in result.stdout.splitlines():
+        name, separator, key = line.partition("=")
+        if not separator:
+            continue
+        ref = artifact_ref(name.strip(), key.strip(), base)
+        if ref:
+            refs.add(ref)
     if not refs:
         raise SystemExit("no active artifact refs were resolved; refusing to prune")
     return refs
@@ -211,7 +208,12 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if not args.target:
-        args.target = ["oci/bluefin.bst", "oci/bluefin-nvidia.bst"]
+        args.target = [
+            "oci/bluefin.bst",
+            "oci/bluefin-nvidia.bst",
+            "oci/bluefin-server.bst",
+            "oci/bluefin-server-nvidia.bst",
+        ]
     if not args.cache.is_dir():
         raise SystemExit(f"BuildStream cache does not exist: {args.cache}")
 

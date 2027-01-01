@@ -156,14 +156,15 @@ jobs:
           set -euo pipefail
           CACHE_DIR="/permacache/buildstream"
           prepull_ok=false
-          # Server graphs are a superset of the desktop graphs (the Docker
-          # element addition), so one pre-pull covers all four images.
+          # Pre-pull public upstream artifacts for all four explicit targets.
+          # The server and desktop stacks share the common upstream elements,
+          # so BuildStream resolves them once in the same cache.
           for attempt in 1 2 3 4 5; do
             echo "==> Artifact pre-pull attempt ${attempt}"
             log="${RUNNER_TEMP}/prepull-${attempt}.log"
-            docker exec -w "$GITHUB_WORKSPACE" -e BST_FLAGS="${BST_FLAGS}" -e BUILD_SERVER=true \
+            docker exec -w "$GITHUB_WORKSPACE" -e BST_FLAGS="${BST_FLAGS}" \
               "$BUILDER_CONTAINER" bash -lc \
-              'just bst artifact pull --deps all oci/bluefin.bst oci/bluefin-nvidia.bst' \
+              'just bst artifact pull --deps all oci/bluefin.bst oci/bluefin-nvidia.bst oci/bluefin-server.bst oci/bluefin-server-nvidia.bst' \
               >"${log}" 2>&1 &
             pid=$!
             last_size=-1
@@ -220,18 +221,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The desktop and server pipelines run concurrently and share the
-          # persistent git source cache. Dulwich's shallow.lock is not
-          # cross-process locked, so two pipelines fetching the same repo at
-          # once fail with FileLocked. Fetch the full supergraph once before
-          # starting the parallel variants.
+          # All four explicit targets are built in one BuildStream invocation,
+          # so there is no cross-process source-cache fetch race. Clear any
+          # stale lock left by a killed build and fetch the union once.
           docker exec "$BUILDER_CONTAINER" bash -lc \
             'find /root/.cache/buildstream/sources -name "*.lock" -type f -delete 2>/dev/null || true'
           for attempt in 1 2 3; do
             if docker exec -w "$GITHUB_WORKSPACE" \
-              -e BST_FLAGS="${BST_FLAGS}" -e BUILD_SERVER=true \
+              -e BST_FLAGS="${BST_FLAGS}" \
               "$BUILDER_CONTAINER" bash -lc \
-              'just bst source fetch --deps all oci/bluefin.bst oci/bluefin-nvidia.bst'; then
+              'just bst source fetch --deps all oci/bluefin.bst oci/bluefin-nvidia.bst oci/bluefin-server.bst oci/bluefin-server-nvidia.bst'; then
               echo "==> Source pre-fetch complete"
               break
             fi
@@ -243,14 +242,7 @@ jobs:
             sleep 10
           done
 
-      # The desktop and server graphs are independent and share only the
-      # persistent BuildStream cache (/permacache/buildstream); each variant
-      # runs its own workspace copy so .build-out, .build-ownership and .bst
-      # never collide. Both variant pipelines therefore run concurrently inside
-      # the single builder container: BuildStream build, both exports, both
-      # chunkifies and both lints per variant. The buildbox-casd local CAS
-      # accepts the two bst2 containers writing distinct artifact keys.
-      - name: Build, export, chunkify, and lint desktop and server variants
+      - name: Build, export, chunkify, and lint all variants
         env:
           BST_FLAGS: --no-interactive --config /src/ci/buildstream.conf
           OCI_IMAGE_CREATED: ${{ steps.meta.outputs.created }}
@@ -260,24 +252,14 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Build all four explicit OCI targets in one BuildStream invocation.
+          # Shared desktop/server and standard/NVIDIA elements are resolved
+          # once, avoiding cross-process source-cache, CAS and Podman races.
           docker exec -i "$BUILDER_CONTAINER" bash -c 'cat > /var/tmp/harpy-pipeline.sh' <<'PIPELINE'
           #!/usr/bin/env bash
           set -euo pipefail
-          if [ "${BUILD_SERVER:-false}" = "true" ]; then
-            export_variants=(server server-nvidia)
-            images=("${IMAGE_NAME}-server" "${IMAGE_NAME}-server-nvidia")
-          else
-            export_variants=(default nvidia)
-            images=("${IMAGE_NAME}" "${IMAGE_NAME}-nvidia")
-          fi
-          just_build_and_export() {
-            local export_variant="$1"
-            if [ "$export_variant" = "build" ]; then
-              retry_transient just bst build oci/bluefin.bst oci/bluefin-nvidia.bst
-            else
-              retry_transient just export "$export_variant"
-            fi
-          }
+          export_variants=(default nvidia server server-nvidia)
+          images=("${IMAGE_NAME}" "${IMAGE_NAME}-nvidia" "${IMAGE_NAME}-server" "${IMAGE_NAME}-server-nvidia")
           # buildbox-casd can transiently answer the remote-cache initialization
           # RPC with "UNKNOWN: Unexpected error in RPC handling", leaving
           # BuildStream with "No artifact caches available for pulling
@@ -303,9 +285,11 @@ jobs:
               return "$rc"
             done
           }
-          just_build_and_export build
+          retry_transient just bst build \
+            oci/bluefin.bst oci/bluefin-nvidia.bst \
+            oci/bluefin-server.bst oci/bluefin-server-nvidia.bst
           for variant in "${export_variants[@]}"; do
-            just_build_and_export "$variant"
+            retry_transient just export "$variant"
           done
           for image in "${images[@]}"; do
             just chunkify "localhost/${image}:latest"
@@ -315,83 +299,59 @@ jobs:
           done
           PIPELINE
 
-          docker exec -e GITHUB_WORKSPACE="${GITHUB_WORKSPACE}" "$BUILDER_CONTAINER" bash -euo pipefail -c '
+          docker exec -e GITHUB_WORKSPACE="${GITHUB_WORKSPACE}" "$BUILDER_CONTAINER" \
             chmod 0755 /var/tmp/harpy-pipeline.sh
-            rm -rf /var/tmp/harpy-desktop /var/tmp/harpy-server
-            cp -a "$GITHUB_WORKSPACE" /var/tmp/harpy-desktop
-            cp -a "$GITHUB_WORKSPACE" /var/tmp/harpy-server
-            # BuildStream rotates "$logdir/_casd" without locking: it lists
-            # the directory and removes the oldest logs. Two concurrent bst
-            # processes sharing the default logdir race on those removals and
-            # abort with FileNotFoundError before the command runs. Give each
-            # variant its own log directory (inside its /src mount) so the
-            # desktop and server pipelines never rotate the same files.
-            for variant in desktop server; do
-              printf "logdir: /src/.bst-logs\n" >> "/var/tmp/harpy-${variant}/ci/buildstream.conf"
-            done
-            rm -rf /var/tmp/harpy-desktop/.bst \
-                   /var/tmp/harpy-desktop/.build-out \
-                   /var/tmp/harpy-desktop/.build-ownership \
-                   /var/tmp/harpy-desktop/.build-ownership-source \
-                   /var/tmp/harpy-server/.bst \
-                   /var/tmp/harpy-server/.build-out \
-                   /var/tmp/harpy-server/.build-ownership \
-                   /var/tmp/harpy-server/.build-ownership-source
-          '
 
-          run_variant() {
-            local variant="$1" workdir="$2" server="$3"
-            local log="${RUNNER_TEMP}/pipeline-${variant}.log"
-            local rc="${RUNNER_TEMP}/pipeline-${variant}.rc"
-            rm -f "$log" "$rc"
-            (
-              set +e
-              docker exec -w "$workdir" \
-                -e BUILD_SERVER="$server" \
-                -e BST_FLAGS="$BST_FLAGS" \
-                -e OCI_IMAGE_CREATED="$OCI_IMAGE_CREATED" \
-                -e OCI_IMAGE_REVISION="$OCI_IMAGE_REVISION" \
-                -e OCI_IMAGE_VERSION="$OCI_IMAGE_VERSION" \
-                "$BUILDER_CONTAINER" /var/tmp/harpy-pipeline.sh </dev/null 2>&1 \
-                | python3 "${GITHUB_WORKSPACE}/scripts/ci_tee.py" \
-                    --log "$log" --prefix "[${variant}] "
-              echo "${PIPESTATUS[0]}" > "$rc"
-            ) &
-            echo "$!" > "${RUNNER_TEMP}/pipeline-${variant}.pid"
-          }
-
-          run_variant desktop /var/tmp/harpy-desktop false
-          run_variant server /var/tmp/harpy-server true
-
-          failed=0
-          for variant in desktop server; do
-            pid="$(cat "${RUNNER_TEMP}/pipeline-${variant}.pid")"
-            wait "$pid" || true
-            rc="$(cat "${RUNNER_TEMP}/pipeline-${variant}.rc" 2>/dev/null || echo 1)"
-            echo "==> ${variant} pipeline finished (rc=${rc})"
-            [[ "$rc" == "0" ]] || failed=1
-          done
-          if [[ "$failed" != "0" ]]; then
-            for variant in desktop server; do
-              echo "===== ${variant} pipeline log (last 60 lines) ====="
-              tail -60 "${RUNNER_TEMP}/pipeline-${variant}.log" || true
-            done
-            echo "ERROR: at least one variant pipeline failed" >&2
-            exit 1
+          rc=0
+          docker exec -w "$GITHUB_WORKSPACE" \
+            -e BST_FLAGS="${BST_FLAGS}" \
+            -e OCI_IMAGE_CREATED="${OCI_IMAGE_CREATED}" \
+            -e OCI_IMAGE_REVISION="${OCI_IMAGE_REVISION}" \
+            -e OCI_IMAGE_VERSION="${OCI_IMAGE_VERSION}" \
+            "$BUILDER_CONTAINER" /var/tmp/harpy-pipeline.sh </dev/null 2>&1 \
+            | python3 "${GITHUB_WORKSPACE}/scripts/ci_tee.py" \
+                --log "${RUNNER_TEMP}/pipeline.log" --prefix "[build] " \
+            || rc=$?
+          if [[ "${rc}" -ne 0 ]]; then
+            echo "===== pipeline log (last 60 lines) ====="
+            tail -60 "${RUNNER_TEMP}/pipeline.log" || true
+            echo "ERROR: pipeline failed (rc=${rc})" >&2
+            exit "${rc}"
           fi
 
-      # Runs after both variant builds so it never prunes refs either graph is
-      # still resolving. Keeps /permacache/buildstream so the next run only
-      # pulls artifacts that changed upstream.
+      # GitHub cancellation stops the job shell but does not kill processes
+      # already running in the privileged sibling container. Restart the
+      # builder so orphaned bst/podman/chunkify processes die while the
+      # container's mounts and environment survive for the prune/cleanup
+      # steps that follow.
+      - name: Restart builder on cancellation
+        if: ${{ cancelled() }}
+        shell: bash
+        run: |
+          builder="${BUILDER_CONTAINER:-harpy-builder}"
+          if docker container inspect "$builder" >/dev/null 2>&1; then
+            docker restart -t 10 "$builder" >/dev/null 2>&1 || docker rm -f "$builder" >/dev/null 2>&1 || true
+          fi
+
+      # Runs after the combined build/export/chunkify pipeline so it never
+      # prunes refs a graph is still resolving. Keeps /permacache/buildstream
+      # so the next run only pulls artifacts that changed upstream.
       - name: Prune superseded cache entries
+        # Always prune, including after failed or cancelled runs, so stale
+        # artifact refs do not accumulate. The cancellation step below restarts
+        # the builder first to kill orphaned pipeline processes; without that,
+        # a concurrent prune blocks on the cache those processes still hold.
         if: always()
         run: |
           builder="${BUILDER_CONTAINER:-harpy-builder}"
           if docker container inspect "$builder" >/dev/null 2>&1; then
+            # A killed pipeline may leave BuildStream source lock files or
+            # temporary staging dirs behind; clear them before resolving keys.
+            docker exec "$builder" bash -lc \
+              'find /root/.cache/buildstream/sources -name "*.lock" -type f -delete 2>/dev/null || true; rm -rf /root/.cache/buildstream/tmp/* 2>/dev/null || true' || true
             docker exec -w "$GITHUB_WORKSPACE" "$builder" just prune-cache || true
-            # Prune only after both parallel pipelines finish: a global prune
-            # racing their tag/cleanup operations can delete a dangling image
-            # another pipeline still references.
+            # Prune only after the combined build/export/chunkify pipeline has
+            # finished so no tag/cleanup operation races the prune.
             docker exec "$builder" podman image prune -f >/dev/null 2>&1 || true
           fi
 

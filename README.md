@@ -99,9 +99,13 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
   its upstream AppImage when needed.
 - **Server variants** (`harpy-server` and
   `harpy-server-nvidia`) keep Umbriel + Noctalia, system-config-printer,
-  LinuxToys, Umbriel-Settings and Resources but ship only the basic app set (Nautilus,
+  LinuxToys and Resources but ship only the basic app set (Nautilus,
   GNOME Text Editor, Disks, ChairLift and Helium/Resources Flatpaks; the other
-  desktop Flatpak preinstalls are dropped by `setup-image.sh`). They add the
+  desktop Flatpak preinstalls are dropped by `setup-image.sh`). They omit
+  desktop/documentation-only additions such as `nwg-look`/`xcur2png`,
+  wallpapers, offline Bluefin docs, `evolution-ews`, `nautilus-python`,
+  `alsa-utils`, `ddcutil`, `gnome-epub-thumbnailer`, user avatars, snapd,
+  Umbriel-Settings, umbriel-resume and most JetBrainsMono Nerd Font weights. They add the
   static Docker Engine (29.10.2) with the compose (v5.8.1) and buildx (v0.39.1)
   CLI plugins alongside podman/distrobox, with `docker.service` and
   `docker.socket` enabled at boot. OpenSSH is enabled and reachable only
@@ -111,7 +115,7 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
   SSH-only. `harpy-enable-linger` enables systemd
   linger for local users so user services and rootless containers start and
   survive logout without an active login. Build with `just build server` /
-  `just build server-nvidia` (`-o server true`).
+  `just build server-nvidia`.
 
 ## Secure Boot / EAC2: pinned upstream signed boot layer
 

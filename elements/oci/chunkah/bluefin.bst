@@ -3,14 +3,14 @@ kind: chunkah-ownership
 
 build-depends:
   - oci/layers/bluefin.bst
-  - oci/layers/bluefin-stack.bst
+  - oci/layers/bluefin-desktop-stack.bst
   - oci/layers/brew-toolchain.bst
   - oci/chunkah/brew-toolchain.bst
 
 config:
   layer-dependency: oci/layers/bluefin.bst
   provenance-dependencies:
-    - oci/layers/bluefin-stack.bst
+    - oci/layers/bluefin-desktop-stack.bst
     - oci/layers/brew-toolchain.bst
   metadata-dependencies:
     - oci/chunkah/brew-toolchain.bst

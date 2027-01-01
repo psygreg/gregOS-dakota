@@ -77,9 +77,11 @@ fi
 link_system harpy-gnupg-config-seed.service multi-user.target
 link_system harpy-zswap-setup.service sysinit.target
 link_system harpy-kargs-apply.timer timers.target
-link_system snapd.socket sockets.target
-link_system var-lib-snapd-snap.mount local-fs.target
-link_system var-snap.mount local-fs.target
+if [[ "$VARIANT" != server* ]]; then
+    link_system snapd.socket sockets.target
+    link_system var-lib-snapd-snap.mount local-fs.target
+    link_system var-snap.mount local-fs.target
+fi
 link_system nix.mount local-fs.target
 link_system harpy-nix-store.service sysinit.target
 link_system harpy-nix-graphics.service multi-user.target
@@ -155,13 +157,76 @@ fi
 rm -f "$ROOT/usr/lib/environment.d/10-harpy-nix-vulkan.conf"
 
 # --- Snap classic support ----------------------------------------------------
-install -d "$ROOT/var/lib/snapd"
-rm -rf "$ROOT/snap"
-ln -sfn var/lib/snapd/snap "$ROOT/snap"
-# BuildStream does not carry file capabilities through the local payload;
-# upstream snap-confine accepts a setuid-root installation as well.
-if [[ -e "$ROOT/usr/libexec/snapd/snap-confine" ]]; then
-    chmod 4755 "$ROOT/usr/libexec/snapd/snap-confine"
+if [[ "$VARIANT" != server* ]]; then
+    install -d "$ROOT/var/lib/snapd"
+    rm -rf "$ROOT/snap"
+    ln -sfn var/lib/snapd/snap "$ROOT/snap"
+    # BuildStream does not carry file capabilities through the local payload;
+    # upstream snap-confine accepts a setuid-root installation as well.
+    if [[ -e "$ROOT/usr/libexec/snapd/snap-confine" ]]; then
+        chmod 4755 "$ROOT/usr/libexec/snapd/snap-confine"
+    fi
+fi
+
+# --- Server-only trims ------------------------------------------------------
+# The payload is shared with desktop images; drop desktop-only parts here so
+# server images stay lighter. Flatpak apps and the basic desktop stack remain.
+if [[ "$VARIANT" == server* ]]; then
+    # Umbriel settings app and session resume are desktop conveniences; keep
+    # Umbriel/Noctalia themselves.
+    rm -rf "$ROOT/usr/lib/harpy/umbriel-settings" \
+        "$ROOT/usr/share/harpy/snap"
+    rm -f "$ROOT/usr/bin/umbriel-settings" \
+        "$ROOT/usr/bin/umbriel-resume" \
+        "$ROOT/usr/share/applications/umbriel-settings.desktop"
+    find "$ROOT/usr/share/icons" -type f -name 'umbriel-settings.png' \
+        -delete 2>/dev/null || true
+
+    # Snap packaging is desktop-GUI oriented; remove the daemon, helpers and
+    # integration files from server images.
+    rm -rf "$ROOT/usr/libexec/snapd" "$ROOT/usr/share/snapd" \
+        "$ROOT/var/lib/snapd" "$ROOT/snap"
+    rm -f \
+        "$ROOT/usr/bin/snap" "$ROOT/usr/bin/snapctl" \
+        "$ROOT/usr/lib/systemd/system/snapd.apparmor.service" \
+        "$ROOT/usr/lib/systemd/system/snapd.mounts-pre.target" \
+        "$ROOT/usr/lib/systemd/system/snapd.mounts.target" \
+        "$ROOT/usr/lib/systemd/system/snapd.seeded.service" \
+        "$ROOT/usr/lib/systemd/system/snapd.service" \
+        "$ROOT/usr/lib/systemd/system/snapd.socket" \
+        "$ROOT/usr/lib/systemd/system/var-lib-snapd-snap.mount" \
+        "$ROOT/usr/lib/systemd/system/var-snap.mount" \
+        "$ROOT/usr/lib/systemd/user/snapd.session-agent.service" \
+        "$ROOT/usr/lib/systemd/user/snapd.session-agent.socket" \
+        "$ROOT/usr/lib/systemd/system-generators/snapd-generator" \
+        "$ROOT/usr/lib/systemd/system-environment-generators/snapd-env-generator" \
+        "$ROOT/usr/lib/tmpfiles.d/snapd.conf" \
+        "$ROOT/usr/lib/tmpfiles.d/harpy-snapd.conf" \
+        "$ROOT/usr/lib/dracut/dracut.conf.d/50-snapd.conf" \
+        "$ROOT/usr/lib/environment.d/990-snapd.conf" \
+        "$ROOT/usr/share/applications/io.snapcraft.SessionAgent.desktop" \
+        "$ROOT/usr/share/applications/snap-handle-link.desktop" \
+        "$ROOT/usr/share/polkit-1/actions/io.snapcraft.snapd.policy" \
+        "$ROOT/usr/share/bash-completion/completions/snap" \
+        "$ROOT/usr/share/zsh/site-functions/_snap" \
+        "$ROOT/usr/share/fish/vendor_conf.d/snapd.fish" \
+        "$ROOT/usr/share/dbus-1/services/io.snapcraft.Launcher.service" \
+        "$ROOT/usr/share/dbus-1/services/io.snapcraft.SessionAgent.service" \
+        "$ROOT/usr/share/dbus-1/services/io.snapcraft.Settings.service" \
+        "$ROOT/usr/share/dbus-1/session.d/snapd.session-services.conf" \
+        "$ROOT/usr/share/dbus-1/system.d/snapd.system-services.conf"
+    find "$ROOT/etc/systemd/system" "$ROOT/usr/lib/systemd/system" \
+        -maxdepth 2 -type l -lname '*snapd*' -delete 2>/dev/null || true
+
+    # Keep the four standard styles of each JetBrainsMono Nerd Font family
+    # instead of all 16 weights (96 files, ~233 MiB down to 12 files, ~30 MiB).
+    font_dir="$ROOT/usr/share/fonts/JetBrainsMonoNerdFont"
+    if [[ -d "$font_dir" ]]; then
+        find "$font_dir" -maxdepth 1 -type f \
+            ! -name '*-Regular.ttf' ! -name '*-Bold.ttf' \
+            ! -name '*-Italic.ttf' ! -name '*-BoldItalic.ttf' \
+            -delete
+    fi
 fi
 
 # --- kargs / zswap -----------------------------------------------------------

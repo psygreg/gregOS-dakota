@@ -863,6 +863,29 @@ class WiringTests(unittest.TestCase):
         self.assertIn("update-boot:\n    python3 scripts/update_upstream_boot.py", justfile)
         self.assertIn("scripts.test_update_sources", justfile)
 
+    def test_weekly_update_guards_explicit_variants_and_new_sources(self):
+        # The weekly updater must validate every explicit OCI target after
+        # refreshing pins, and the newly added desktop-only sources must stay
+        # inside the updater scope and patch checks.
+        justfile = (REPOSITORY / "Justfile").read_text()
+        validate = justfile[justfile.index("validate:"):justfile.index("validate:") + 4000]
+        for target in (
+            "oci/bluefin.bst",
+            "oci/bluefin-nvidia.bst",
+            "oci/bluefin-server.bst",
+            "oci/bluefin-server-nvidia.bst",
+        ):
+            self.assertIn(
+                f"just bst show --deps all --format '%{{name}}' {target} >/dev/null",
+                validate,
+            )
+        updater = (REPOSITORY / "scripts/update_sources.py").read_text()
+        for element in ("bluefin/nwg-look.bst", "bluefin/xcur2png.bst"):
+            self.assertIn(f'("{element}"', updater)
+        boot = (REPOSITORY / "scripts/fetch-upstream-boot.sh").read_text()
+        self.assertIn("DEFAULT_BOOT_IMAGE", boot)
+        self.assertIn("NVIDIA_BOOT_IMAGE", boot)
+
 
 if __name__ == "__main__":
     unittest.main()

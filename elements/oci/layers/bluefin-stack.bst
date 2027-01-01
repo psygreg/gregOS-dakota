@@ -2,7 +2,6 @@ kind: stack
 
 depends:
   - bluefin/deps.bst
-  - oci/os-release.bst
 
   - freedesktop-sdk.bst:components/linux-firmware.bst
   # gnomeos-deps/ntsync.bst (via bluefin/deps.bst) already installs
@@ -17,7 +16,7 @@ depends:
   - oci/var-tmpfiles-tool.bst
 
 # Gaming host stack + Flathub preinstalls, only with `-o gaming true`.
-# Covers both variants: bluefin-nvidia-stack.bst depends on this stack.
+# Covers every image: the desktop/server and NVIDIA stacks build on this one.
 (?):
 - gaming == true:
     depends:

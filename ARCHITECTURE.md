@@ -50,13 +50,16 @@ The boot layer is a separate OCI top layer; `oci/bluefin-base.bst` and
 `oci/bluefin-nvidia-base.bst` explicitly forbid `/usr/lib/modules` in the base,
 which our populated payload does not violate.
 
-Server variants are the same graph built with `-o server true`: the `server`
-option adds `harpy/docker.bst` plus `iptables` to `bluefin/deps.bst`,
-`harpy/server-config.bst` for the Tailscale SSH firewall zone (tailscale0
-SSH-only, full access from LAN/loopback), enabled sshd and user linger, selects the `harpy-server`/`harpy-server-nvidia`
-image/os-release repo names, and makes `setup-image.sh` keep only the basic
-app/Flatpak set and enable the Docker units. The desktop images are unchanged
-when `server` is false.
+Server variants are explicit elements sharing the same common stacks:
+`oci/layers/bluefin-server-stack.bst` adds `harpy/server-deps.bst`
+(`harpy/docker.bst`, `harpy/server-config.bst` and `iptables`) and
+`oci/os-release-server.bst`; `bluefin-server.bst`, `bluefin-nvidia-server.bst`
+and their base elements select the `harpy-server`/`harpy-server-nvidia`
+repository names. `harpy/server-config.bst` installs the Tailscale SSH firewall
+zone (tailscale0 SSH-only, full access from LAN/loopback), enabled sshd and
+user linger; `setup-image.sh` keeps only the basic app/Flatpak set and enables
+the Docker units for the server variant. Desktop and server graphs share the
+common package stack and build in one BuildStream invocation.
 
 ## Why the boot layer is pinned
 

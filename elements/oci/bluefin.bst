@@ -32,10 +32,6 @@ variables:
   (?):
   - gaming == true:
       ownership-variant: gaming
-  - server == true:
-      ownership-variant: server
-  - server == true and gaming == true:
-      ownership-variant: server-gaming
   - arch == "aarch64":
       efi-arch: aa64
 

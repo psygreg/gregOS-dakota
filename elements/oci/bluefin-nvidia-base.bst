@@ -46,14 +46,6 @@ variables:
   (?):
   - gaming == true:
       ownership-variant: nvidia-gaming
-  - server == true:
-      image-repo: harpy-server-nvidia
-      harpy-variant: server-nvidia
-      ownership-variant: server-nvidia
-  - server == true and gaming == true:
-      image-repo: harpy-server-nvidia
-      harpy-variant: server-nvidia
-      ownership-variant: server-nvidia-gaming
 
 config:
   commands:

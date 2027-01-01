@@ -7,6 +7,3 @@ kind: manual
 
 variables:
   os-release-repo: harpy
-  (?):
-  - server == true:
-      os-release-repo: harpy-server

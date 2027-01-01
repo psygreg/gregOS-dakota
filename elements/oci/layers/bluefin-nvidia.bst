@@ -1,7 +1,7 @@
 kind: compose
 
 build-depends:
-  - oci/layers/bluefin-nvidia-stack.bst
+  - oci/layers/bluefin-nvidia-desktop-stack.bst
   # The filtered toolchain survives the global devel filter without requiring
   # a second full-root composition.
   - oci/layers/brew-toolchain.bst

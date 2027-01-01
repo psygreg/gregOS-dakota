@@ -36,20 +36,12 @@ variables:
   # Baked into org.opencontainers.image.ref.name: the `bootc upgrade`
   # origin. Gaming gets its own repo since tags are release channels.
   image-repo: harpy
-  # Passed to setup-image.sh (desktop vs server app set and Docker units).
+  # Passed to setup-image.sh (desktop app set and Docker units).
   harpy-variant: default
   ownership-variant: default
   (?):
   - gaming == true:
       ownership-variant: gaming
-  - server == true:
-      image-repo: harpy-server
-      harpy-variant: server
-      ownership-variant: server
-  - server == true and gaming == true:
-      image-repo: harpy-server
-      harpy-variant: server
-      ownership-variant: server-gaming
 
 config:
   commands:

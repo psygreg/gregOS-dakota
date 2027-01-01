@@ -10,9 +10,6 @@ export image_tag := env("BUILD_IMAGE_TAG", "latest")
 # Harpy always starts from the gaming stack (OGC kernel, 32-bit
 # libraries, gamescope). Keep the option explicit for BuildStream cache keys.
 export gaming := env("BUILD_GAMING", "true")
-# Server variants add Docker and strip desktop-only Flatpak apps. Enable with
-# BUILD_SERVER=true or select the server / server-nvidia recipes.
-export server := env("BUILD_SERVER", "false")
 # The pinned upstream signed boot layer is verified (not signed): this option
 # enables boot-layer.yml certificate/signature verification and lockdown kargs.
 export secure_boot_signing := env("BUILD_SECURE_BOOT_SIGNING", "true")
@@ -65,9 +62,6 @@ bst *ARGS:
         fi
         if [[ ! " ${EFFECTIVE_BST_FLAGS} " =~ [[:space:]]-o[[:space:]]+gaming[[:space:]]+(true|false)([[:space:]]|$) ]]; then
             EFFECTIVE_BST_FLAGS="${EFFECTIVE_BST_FLAGS} -o gaming {{gaming}}"
-        fi
-        if [[ ! " ${EFFECTIVE_BST_FLAGS} " =~ [[:space:]]-o[[:space:]]+server[[:space:]]+(true|false)([[:space:]]|$) ]]; then
-            EFFECTIVE_BST_FLAGS="${EFFECTIVE_BST_FLAGS} -o server {{server}}"
         fi
         if [[ ! " ${EFFECTIVE_BST_FLAGS} " =~ [[:space:]]-o[[:space:]]+secure_boot_signing[[:space:]]+(true|false)([[:space:]]|$) ]]; then
             EFFECTIVE_BST_FLAGS="${EFFECTIVE_BST_FLAGS} -o secure_boot_signing {{secure_boot_signing}}"
@@ -200,11 +194,11 @@ validate:
     bash -n files/secure-boot/dakota-secure-boot
     bash -n files/var-home-compat-links/bluefin-var-home-compat-links
     python3 scripts/check_image_invariants.py
-    python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_gaming_session scripts.test_gaming_mode scripts.test_samba_mounts scripts.test_build_pipeline scripts.test_umbriel_config scripts.test_just_overrides scripts.test_var_home_compat_links scripts.test_niri_to_umbriel scripts.test_umbriel_scripts
+    python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_gaming_session scripts.test_gaming_mode scripts.test_samba_mounts scripts.test_build_pipeline scripts.test_variant_layout scripts.test_persistent_caching scripts.test_umbriel_config scripts.test_just_overrides scripts.test_var_home_compat_links scripts.test_niri_to_umbriel scripts.test_umbriel_scripts
     just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
-    BUILD_SERVER=true just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
-    BUILD_SERVER=true just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
+    just bst show --deps all --format '%{name}' oci/bluefin-server.bst >/dev/null
+    just bst show --deps all --format '%{name}' oci/bluefin-server-nvidia.bst >/dev/null
     echo "Harpy validation passed"
 
 # Usage: just release [--apply] [sha=<full-40-character-SHA>]
@@ -220,12 +214,12 @@ release *FLAGS:
 # ── Build ─────────────────────────────────────────────────────────────
 # Build the OCI image and load it into podman.
 #
-# Variant selects which top-level OCI element and BuildStream options to build:
+# Variant selects which top-level OCI element to build:
 #   all           → default, nvidia, server and server-nvidia, sequentially
 #   default       → oci/bluefin.bst                        ({{image_name}}:{{image_tag}})
 #   nvidia        → oci/bluefin-nvidia.bst                 ({{image_name}}-nvidia:{{image_tag}})
-#   server        → oci/bluefin.bst -o server true         ({{image_name}}-server:{{image_tag}})
-#   server-nvidia → oci/bluefin-nvidia.bst -o server true  ({{image_name}}-server-nvidia:{{image_tag}})
+#   server        → oci/bluefin-server.bst                 ({{image_name}}-server:{{image_tag}})
+#   server-nvidia → oci/bluefin-server-nvidia.bst          ({{image_name}}-server-nvidia:{{image_tag}})
 #
 # Usage:
 #   just build              # builds ALL variants (default + nvidia + server + server-nvidia)
@@ -260,8 +254,8 @@ build variant="all":
     case "{{variant}}" in
         default) ELEMENT="oci/bluefin.bst" ;;
         nvidia)  ELEMENT="oci/bluefin-nvidia.bst" ;;
-        server)  ELEMENT="oci/bluefin.bst"; export BUILD_SERVER=true ;;
-        server-nvidia) ELEMENT="oci/bluefin-nvidia.bst"; export BUILD_SERVER=true ;;
+        server)  ELEMENT="oci/bluefin-server.bst" ;;
+        server-nvidia) ELEMENT="oci/bluefin-server-nvidia.bst" ;;
         *) echo "ERROR: unknown variant '{{variant}}' (expected: all | default | nvidia | server | server-nvidia)" >&2; exit 1 ;;
     esac
 
@@ -285,8 +279,8 @@ export variant="default":
     case "{{variant}}" in
         default) ELEMENT="oci/bluefin.bst";        FINAL_NAME="{{image_name}}" ;;
         nvidia)  ELEMENT="oci/bluefin-nvidia.bst"; FINAL_NAME="{{image_name}}-nvidia" ;;
-        server)  ELEMENT="oci/bluefin.bst";        FINAL_NAME="{{image_name}}-server"; export BUILD_SERVER=true ;;
-        server-nvidia) ELEMENT="oci/bluefin-nvidia.bst"; FINAL_NAME="{{image_name}}-server-nvidia"; export BUILD_SERVER=true ;;
+        server)  ELEMENT="oci/bluefin-server.bst"; FINAL_NAME="{{image_name}}-server" ;;
+        server-nvidia) ELEMENT="oci/bluefin-server-nvidia.bst"; FINAL_NAME="{{image_name}}-server-nvidia" ;;
         *) echo "ERROR: unknown variant '{{variant}}' (expected: default | nvidia | server | server-nvidia)" >&2; exit 1 ;;
     esac
     FINAL_TAG="{{image_tag}}"
@@ -1001,12 +995,12 @@ sbom variant="default":
     set -euo pipefail
 
     case "{{variant}}" in
-        default)       ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota";               OUTFILE="dakota.spdx.json";               GAMING="false"; SERVER="false" ;;
-        nvidia)        ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia";        OUTFILE="dakota-nvidia.spdx.json";        GAMING="false"; SERVER="false" ;;
-        gaming)        ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota-gaming";        OUTFILE="dakota-gaming.spdx.json";        GAMING="true";  SERVER="false" ;;
-        nvidia-gaming) ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia-gaming"; OUTFILE="dakota-nvidia-gaming.spdx.json"; GAMING="true";  SERVER="false" ;;
-        server)        ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota-server";        OUTFILE="dakota-server.spdx.json";        GAMING="{{gaming}}"; SERVER="true" ;;
-        server-nvidia) ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-server-nvidia"; OUTFILE="dakota-server-nvidia.spdx.json"; GAMING="{{gaming}}"; SERVER="true" ;;
+        default)       ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota";               OUTFILE="dakota.spdx.json";               GAMING="false" ;;
+        nvidia)        ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia";        OUTFILE="dakota-nvidia.spdx.json";        GAMING="false" ;;
+        gaming)        ELEMENT="oci/bluefin.bst";        SPDX_NAME="dakota-gaming";        OUTFILE="dakota-gaming.spdx.json";        GAMING="true" ;;
+        nvidia-gaming) ELEMENT="oci/bluefin-nvidia.bst"; SPDX_NAME="dakota-nvidia-gaming"; OUTFILE="dakota-nvidia-gaming.spdx.json"; GAMING="true" ;;
+        server)        ELEMENT="oci/bluefin-server.bst";        SPDX_NAME="dakota-server";        OUTFILE="dakota-server.spdx.json";        GAMING="{{gaming}}" ;;
+        server-nvidia) ELEMENT="oci/bluefin-server-nvidia.bst"; SPDX_NAME="dakota-server-nvidia"; OUTFILE="dakota-server-nvidia.spdx.json"; GAMING="{{gaming}}" ;;
         *) echo "ERROR: unknown variant '{{variant}}' (expected: default | nvidia | gaming | nvidia-gaming | server | server-nvidia)" >&2; exit 1 ;;
     esac
 
@@ -1041,7 +1035,7 @@ sbom variant="default":
         -v "${HOME}/.config/buildstream-generate:/root/.config/buildstream-generate:rw" \
         -w /src \
         "{{bst2_image}}" \
-        bash -c "bst --no-colors -o secure_boot_signing true -o gaming ${GAMING} -o server ${SERVER} show --deps none --format '%{name}' ${ELEMENT}" \
+        bash -c "bst --no-colors -o secure_boot_signing true -o gaming ${GAMING} show --deps none --format '%{name}' ${ELEMENT}" \
         2>/dev/null || true
 
     # Published images are always signed, so the SBOM resolves the signed
@@ -1071,7 +1065,6 @@ sbom variant="default":
         -e SPDX_NAME="${SPDX_NAME}" \
         -e OUTFILE="${OUTFILE}" \
         -e GAMING="${GAMING}" \
-        -e SERVER="${SERVER}" \
         -e GIT_SHA="${GIT_SHA}" \
         "{{bst2_image}}" \
         bash -c '

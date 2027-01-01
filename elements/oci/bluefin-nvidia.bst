@@ -32,10 +32,6 @@ variables:
   (?):
   - gaming == true:
       ownership-variant: nvidia-gaming
-  - server == true:
-      ownership-variant: server-nvidia
-  - server == true and gaming == true:
-      ownership-variant: server-nvidia-gaming
   - arch == "aarch64":
       efi-arch: aa64
 

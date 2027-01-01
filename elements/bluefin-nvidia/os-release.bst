@@ -12,9 +12,6 @@ depends:
 
 variables:
   os-release-repo: harpy-nvidia
-  (?):
-  - server == true:
-      os-release-repo: harpy-server-nvidia
 
 public:
   bst:

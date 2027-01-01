@@ -110,9 +110,3 @@ config:
 - gaming == true:
     environment:
       IMAGE_FLAVOR: "gaming"
-- server == true:
-    environment:
-      IMAGE_FLAVOR: "server"
-- gaming == true and server == true:
-    environment:
-      IMAGE_FLAVOR: "server"

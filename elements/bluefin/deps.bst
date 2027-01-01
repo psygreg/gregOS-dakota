@@ -18,7 +18,6 @@ depends:
   - bluefin/chairlift.bst
 
   - bluefin/fastfetch.bst
-  - bluefin/nwg-look.bst
   - bluefin/nerd-fonts-symbols.bst
   # Complete non-CJK Noto script set (Tibetan for Dzongkha, Myanmar for
   # Burmese, Indic and other scripts). Noto CJK arrives from gnomeos-deps and
@@ -33,8 +32,6 @@ depends:
   - bluefin/uwelcome.bst
 
   - bluefin/common.bst
-  - bluefin/bluefin-docs.bst
-  - bluefin/user-avatars.bst
   - bluefin/just-overrides.bst
   - bluefin/boot-splash-kargs.bst
   - bluefin/zswap-config.bst
@@ -48,11 +45,6 @@ depends:
   - bluefin/systemd-presets.bst
   - bluefin/composefs-loop-udisks-ignore.bst
   - bluefin/udev-groups.bst
-  - bluefin/gnome-epub-thumbnailer.bst
-  # Papers is preinstalled from Flathub as org.gnome.Papers instead of built
-  # from gnome-build-meta. common.bst grants that Flatpak read access to the
-  # Documentation PDF for the logo menu entry.
-  - bluefin/wallpapers.bst
 
   - bluefin/uutils-coreutils.bst
   - bluefin/sudo-rs.bst
@@ -71,7 +63,6 @@ depends:
   - bluefin/xdg-terminal-exec.bst
   - bluefin/xdg-utils.bst
   - bluefin/xdg-native-messaging-proxy.bst
-  - bluefin/nautilus-python.bst
   # Restores the VTE typelibs the app-drop strips out (dakota#1022)
   - bluefin/vte.bst
   - bluefin/network.bst
@@ -80,11 +71,7 @@ depends:
   - bluefin/networkmanager-polkit.bst
   # GVfs already supplies AFC/MTP backends; AFC also needs the USB daemon.
   - bluefin/usbmuxd.bst
-  # Exchange and Microsoft 365 backends for evolution-data-server, which
-  # GNOME Calendar's Flatpak uses from the host (Fedora: evolution-ews-core).
-  - bluefin/evolution-ews.bst
   - bluefin/ifuse.bst
-  - bluefin/alsa-utils.bst
   # Printer configuration app plus the CUPS daemon/filters stack; the
   # junction override keeps the full system-config-printer GUI instead of
   # upstream's stripped gnome-control-center helper module.
@@ -148,7 +135,6 @@ depends:
   # Expose /usr/share/vulkan/{icd.d,implicit_layer.d,explicit_layer.d} on
   # stock images so external/AppImage Vulkan loaders discover host ICDs.
   - freedesktop-sdk.bst:components/compat-vulkan-link.bst
-  - bluefin/ddcutil.bst
 
 (?):
 - arch == "x86_64":
@@ -158,14 +144,3 @@ depends:
       # x86_64 only: the aarch64 kernel enables neither vmwgfx nor VMCI, so
       # display auto-resize, the reason to ship it, cannot work there yet.
       - bluefin/open-vm-tools.bst
-- server == true:
-    depends:
-      (>):
-      # Docker Engine + compose/buildx plugins for the server variants.
-      # Podman and distrobox stay installed for rootless/container workflows.
-      - harpy/docker.bst
-      # Tailscale-only SSH zone, enabled sshd, and lingering for user services.
-      - harpy/server-config.bst
-      # Docker's bridge network rules use iptables; nftables comes from
-      # gnomeos-deps/deps.bst.
-      - freedesktop-sdk.bst:components/iptables.bst
