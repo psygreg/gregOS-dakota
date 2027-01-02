@@ -1,0 +1,408 @@
+#!/usr/bin/python3
+# Grow and shrink disk-backed swapfile blocks under memory pressure.
+#
+# The initial block /var/swap/swapfile (priority 1000) is created at boot by
+# bluefin-swapfile-init. This daemon adds 2 GiB blocks (swapfile.<n>, priority
+# 1000-n) when PSI shows memory pressure and the existing swap is almost full.
+# When pressure is gone it swaps off the lowest-priority (newest) block, which
+# lets the kernel migrate its pages into free slots of the higher-priority
+# blocks first, then deletes the file.
+#
+# Overridable for testing: SWAP_DIR, PROC_SWAPS, PROC_PSI.
+
+from __future__ import annotations
+
+import os
+import re
+import select
+import subprocess
+import time
+from dataclasses import dataclass
+
+SWAP_DIR = "/var/swap"
+PROC_SWAPS = "/proc/swaps"
+PROC_PSI = "/proc/pressure/memory"
+
+INITIAL_PRIORITY = 1000
+BLOCK_MIB = 2048
+MIN_FREE_BYTES = 10 * 1024**3
+PRESSURE_SOME_AVG10 = 5.0
+PRESSURE_FULL_AVG10 = 0.5
+SWAP_FREE_FRACTION = 0.10
+MIN_CREATE_INTERVAL = 15.0
+MIN_BLOCK_AGE = 60.0
+HOUSEKEEPING_INTERVAL = 15.0
+FALLBACK_INTERVAL = 5.0
+# 2s windows match the 5%/0.5% avg10 thresholds and also work unprivileged.
+PSI_TRIGGERS = ("some 100000 2000000", "full 10000 2000000")
+SUPPORTED_FILESYSTEMS = {"xfs", "btrfs", "ext2/ext3"}
+SWAPFILE_RE = re.compile(r"^swapfile\.(\d+)$")
+
+
+@dataclass(frozen=True)
+class SwapEntry:
+    filename: str
+    kind: str
+    size_kib: int
+    used_kib: int
+    priority: int
+
+    @property
+    def free_kib(self) -> int:
+        return max(0, self.size_kib - self.used_kib)
+
+
+def log(message: str) -> None:
+    print(f"harpy-swap-manager: {message}", flush=True)
+
+
+def parse_proc_swaps(text: str) -> list[SwapEntry]:
+    entries = []
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 5:
+            continue
+        try:
+            size_kib, used_kib, priority = int(parts[2]), int(parts[3]), int(parts[4])
+        except ValueError:
+            continue
+        entries.append(SwapEntry(parts[0], parts[1], size_kib, used_kib, priority))
+    return entries
+
+
+def read_swaps() -> list[SwapEntry]:
+    try:
+        with open(PROC_SWAPS, encoding="utf-8") as swaps:
+            return parse_proc_swaps(swaps.read())
+    except OSError:
+        return []
+
+
+def parse_psi(text: str) -> dict[str, dict[str, float]]:
+    metrics: dict[str, dict[str, float]] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        fields: dict[str, float] = {}
+        for token in parts[1:]:
+            key, sep, value = token.partition("=")
+            if not sep:
+                continue
+            try:
+                fields[key] = float(value)
+            except ValueError:
+                continue
+        metrics[parts[0]] = fields
+    return metrics
+
+
+def read_psi() -> dict[str, dict[str, float]]:
+    try:
+        with open(PROC_PSI, encoding="utf-8") as psi:
+            return parse_psi(psi.read())
+    except OSError:
+        return {}
+
+
+def pressure_active(metrics: dict[str, dict[str, float]]) -> bool:
+    some = metrics.get("some", {}).get("avg10", 0.0)
+    full = metrics.get("full", {}).get("avg10", 0.0)
+    return some >= PRESSURE_SOME_AVG10 or full >= PRESSURE_FULL_AVG10
+
+
+def swap_nearly_full(entries: list[SwapEntry]) -> bool:
+    total = sum(entry.size_kib for entry in entries)
+    if total <= 0:
+        return False
+    used = sum(entry.used_kib for entry in entries)
+    return (total - used) / total <= SWAP_FREE_FRACTION
+
+
+def dynamic_index(path: str) -> int | None:
+    if os.path.dirname(path) != SWAP_DIR:
+        return None
+    match = SWAPFILE_RE.match(os.path.basename(path))
+    return int(match.group(1)) if match else None
+
+
+def block_priority(index: int) -> int:
+    return INITIAL_PRIORITY - index
+
+
+def next_block_index(paths: list[str]) -> int:
+    indices = {index for path in paths if (index := dynamic_index(path)) is not None}
+    return max(indices, default=0) + 1
+
+
+def should_grow(
+    pressure: bool,
+    entries: list[SwapEntry],
+    disk_free_bytes: int,
+    now: float,
+    last_attempt: float,
+) -> bool:
+    if not pressure or not entries:
+        return False
+    if not swap_nearly_full(entries):
+        return False
+    if disk_free_bytes < MIN_FREE_BYTES:
+        return False
+    if now - last_attempt < MIN_CREATE_INTERVAL:
+        return False
+    return True
+
+
+def removal_candidate(entries: list[SwapEntry]) -> SwapEntry | None:
+    dynamic = [
+        entry
+        for entry in entries
+        if (index := dynamic_index(entry.filename)) is not None
+    ]
+    if not dynamic:
+        return None
+    return min(dynamic, key=lambda entry: (entry.priority, -dynamic_index(entry.filename)))
+
+
+def can_swapoff(candidate: SwapEntry, entries: list[SwapEntry]) -> bool:
+    if candidate.used_kib <= 0:
+        return True
+    free_elsewhere = sum(
+        entry.free_kib for entry in entries if entry.filename != candidate.filename
+    )
+    return free_elsewhere >= candidate.used_kib
+
+
+def disk_free_bytes(path: str = SWAP_DIR) -> int:
+    try:
+        stats = os.statvfs(path)
+    except OSError:
+        return 0
+    return stats.f_bavail * stats.f_frsize
+
+
+def filesystem_type(path: str = SWAP_DIR) -> str:
+    try:
+        result = subprocess.run(
+            ["stat", "-f", "-c", "%T", path],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    return result.stdout.strip()
+
+
+def cleanup_stale_blocks(active_paths: set[str]) -> int:
+    try:
+        names = os.listdir(SWAP_DIR)
+    except OSError:
+        return 0
+    removed = 0
+    for name in names:
+        if not SWAPFILE_RE.match(name):
+            continue
+        path = os.path.join(SWAP_DIR, name)
+        if path in active_paths:
+            continue
+        try:
+            os.unlink(path)
+        except OSError:
+            continue
+        removed += 1
+        log(f"removed stale swap block {path}")
+    return removed
+
+
+def create_swap_block(index: int) -> bool:
+    path = os.path.join(SWAP_DIR, f"swapfile.{index}")
+    priority = block_priority(index)
+    if priority < 0:
+        log(f"not creating {path}: priority would be negative")
+        return False
+    if disk_free_bytes() < MIN_FREE_BYTES:
+        log(f"not creating {path}: less than 10 GiB free on {SWAP_DIR}")
+        return False
+    if filesystem_type() not in SUPPORTED_FILESYSTEMS:
+        log(f"not creating {path}: {SWAP_DIR} does not support swapfiles")
+        return False
+
+    touched = False
+    active = False
+    try:
+        os.makedirs(SWAP_DIR, mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        touched = True
+        os.close(fd)
+        # btrfs requires NOCOW for swapfiles; must be set while the file is empty
+        # and before allocating extents.
+        subprocess.run(
+            ["chattr", "+C", path],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        # fallocate is metadata-only; modern swapon accepts unwritten/preallocated
+        # extents on btrfs, xfs and ext4. Fall back to zero-writing dd on
+        # filesystems without fallocate support (ext2/ext3).
+        allocate = subprocess.run(
+            ["fallocate", "-l", str(BLOCK_MIB * 1048576), path],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if allocate.returncode != 0:
+            subprocess.run(
+                [
+                    "dd",
+                    "if=/dev/zero",
+                    f"of={path}",
+                    "bs=1M",
+                    f"count={BLOCK_MIB}",
+                    "conv=fsync",
+                    "status=none",
+                ],
+                check=True,
+            )
+        subprocess.run(
+            ["mkswap", path],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(["swapon", "-p", str(priority), path], check=True)
+        active = True
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f"failed to create {path}: {error}")
+        return False
+    finally:
+        if touched and not active:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    log(f"created {BLOCK_MIB} MiB swap block {path} (priority {priority})")
+    return True
+
+
+def remove_swap_block(entry: SwapEntry) -> bool:
+    try:
+        subprocess.run(["swapoff", entry.filename], check=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        log(f"swapoff {entry.filename} timed out; keeping block")
+        return False
+    except (OSError, subprocess.CalledProcessError) as error:
+        log(f"swapoff {entry.filename} failed: {error}")
+        return False
+    try:
+        os.unlink(entry.filename)
+    except OSError as error:
+        log(f"removed swap block {entry.filename} but could not delete file: {error}")
+        return True
+    log(f"removed swap block {entry.filename}")
+    return True
+
+
+def shrink_once(entries: list[SwapEntry]) -> bool:
+    candidate = removal_candidate(entries)
+    if candidate is None:
+        return False
+    if not can_swapoff(candidate, entries):
+        return False
+    try:
+        age = time.time() - os.stat(candidate.filename).st_mtime
+    except OSError:
+        age = 0.0
+    if age < MIN_BLOCK_AGE:
+        return False
+    return remove_swap_block(candidate)
+
+
+def open_psi_triggers() -> list[int]:
+    fds: list[int] = []
+    for trigger in PSI_TRIGGERS:
+        try:
+            fd = os.open(PROC_PSI, os.O_RDWR | os.O_NONBLOCK)
+        except OSError:
+            return fds
+        try:
+            os.write(fd, (trigger + "\0").encode())
+        except OSError:
+            os.close(fd)
+            continue
+        fds.append(fd)
+    return fds
+
+
+def wait_for_events(fds: list[int], timeout_s: float) -> bool:
+    if not fds:
+        time.sleep(max(0.1, min(timeout_s, FALLBACK_INTERVAL)))
+        return False
+    poller = select.poll()
+    for fd in fds:
+        poller.register(fd, select.POLLPRI)
+    try:
+        events = poller.poll(max(1, int(timeout_s * 1000)))
+    except InterruptedError:
+        return False
+    for fd, revents in events:
+        if revents & (select.POLLERR | select.POLLNVAL):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            fds.remove(fd)
+    return bool(events)
+
+
+def run() -> int:
+    active = read_swaps()
+    cleanup_stale_blocks({entry.filename for entry in active})
+
+    psi_fds = open_psi_triggers()
+    if not psi_fds:
+        log("pressure stall information unavailable; falling back to swap-usage checks")
+
+    now = time.monotonic()
+    last_attempt = now - MIN_CREATE_INTERVAL
+    next_housekeeping = now
+
+    while True:
+        now = time.monotonic()
+        entries = read_swaps()
+        psi = read_psi()
+        pressure = pressure_active(psi) if psi else swap_nearly_full(entries)
+
+        if now >= next_housekeeping:
+            if not pressure:
+                shrink_once(entries)
+            next_housekeeping = now + HOUSEKEEPING_INTERVAL
+            entries = read_swaps()
+
+        if should_grow(pressure, entries, disk_free_bytes(), now, last_attempt):
+            try:
+                names = [os.path.join(SWAP_DIR, name) for name in os.listdir(SWAP_DIR)]
+            except OSError:
+                names = []
+            paths = [entry.filename for entry in entries] + names
+            index = next_block_index(paths)
+            created = create_swap_block(index)
+            last_attempt = time.monotonic()
+            if created:
+                continue
+
+        timeout = max(0.0, next_housekeeping - time.monotonic())
+        wait_for_events(psi_fds, timeout)
+
+
+def main() -> int:
+    try:
+        return run()
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

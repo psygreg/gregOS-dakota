@@ -1,0 +1,11 @@
+# Phone Connect (KDE Connect) defaults shipped by Harpy.
+#
+# The Phone Connect plugin is installed under /usr/share/harpy/noctalia-plugins
+# and linked into each user's local Noctalia plugin directory by
+# harpy-umbriel-config-seed, so no plugin-store download is required. Noctalia
+# only starts a plugin's service after it is listed here; users can still
+# disable it in Noctalia Settings. The widget is part of the default bar
+# layout in 11-harpy-shell-defaults.toml; the control-center tile stays opt-in.
+
+[plugins]
+enabled = [ "icefish/phone-connect" ]

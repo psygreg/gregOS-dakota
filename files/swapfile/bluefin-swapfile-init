@@ -1,18 +1,47 @@
 #!/bin/sh
-# Create the disk-backed swapfile that zswap fronts (see bluefin/zswap-config.bst).
-# Idempotent: exits successfully if the swapfile already exists or the disk is
-# too small; removes a partially written file so the next boot retries.
+# Create the initial disk-backed swapfile that zswap fronts (see
+# bluefin/zswap-config.bst). The initial block is 2 GiB, or the size of RAM
+# when hibernation is configured (resume= on the kernel cmdline and no
+# lockdown=integrity, which blocks hibernation). Further 2 GiB blocks are
+# managed at runtime by harpy-swap-manager.
+# Idempotent: exits successfully if the existing file already has the desired
+# size; removes a partially written or outdated file so the next boot retries.
 set -eu
 
 SWAPDIR=/var/swap
 SWAPFILE="${SWAPDIR}/swapfile"
 
-[ -e "${SWAPFILE}" ] && exit 0
+cmdline=$(cat /proc/cmdline 2>/dev/null || true)
+hibernate=0
+case " ${cmdline} " in
+    *" resume="*) hibernate=1 ;;
+esac
+case " ${cmdline} " in
+    *" lockdown=integrity"*) hibernate=0 ;;
+esac
 
-# min(MemTotal / 2, 8192) MiB
-mem_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
-size_mib=$((mem_kib / 2048))
-[ "${size_mib}" -gt 8192 ] && size_mib=8192
+if [ "${hibernate}" -eq 1 ]; then
+    # Hibernation needs a swap area at least as large as the system RAM.
+    mem_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+    size_mib=$(( (mem_kib + 1023) / 1024 ))
+else
+    size_mib=2048
+fi
+
+if [ -e "${SWAPFILE}" ]; then
+    # Never touch a swapfile that is already active in /proc/swaps (for
+    # example after resuming from hibernation with dynamic blocks attached).
+    if awk -v f="${SWAPFILE}" 'NR > 1 && $1 == f { found = 1 } END { exit !found }' /proc/swaps 2>/dev/null; then
+        exit 0
+    fi
+    expected_bytes=$((size_mib * 1048576))
+    actual_bytes=$(stat -c %s "${SWAPFILE}")
+    if [ "${actual_bytes}" -eq "${expected_bytes}" ]; then
+        exit 0
+    fi
+    echo "bluefin-swapfile-init: resizing swapfile from ${actual_bytes} to ${expected_bytes} bytes"
+    rm -f "${SWAPFILE}"
+fi
 
 mkdir -p -m 0700 "${SWAPDIR}"
 
@@ -43,12 +72,15 @@ trap cleanup EXIT
 
 touch "${SWAPFILE}"
 chmod 0600 "${SWAPFILE}"
-# btrfs requires NOCOW for swapfiles; must be set while the file is empty.
-# Fails harmlessly on xfs.
+# btrfs requires NOCOW for swapfiles; must be set while the file is empty and
+# before allocating extents. Fails harmlessly on xfs.
 chattr +C "${SWAPFILE}" 2>/dev/null || true
-# dd, not fallocate: xfs and btrfs reject preallocated (unwritten) extents
-# at swapon time ("swapfile has holes").
-dd if=/dev/zero of="${SWAPFILE}" bs=1M count="${size_mib}" conv=fsync status=none
+# fallocate allocates extents without writing zeros; modern swapon accepts
+# unwritten/preallocated extents on btrfs, xfs and ext4. Fall back to dd on
+# filesystems without fallocate support (ext2/ext3).
+if ! fallocate -l "$((size_mib * 1048576))" "${SWAPFILE}" 2>/dev/null; then
+    dd if=/dev/zero of="${SWAPFILE}" bs=1M count="${size_mib}" conv=fsync status=none
+fi
 mkswap "${SWAPFILE}"
 
 trap - EXIT

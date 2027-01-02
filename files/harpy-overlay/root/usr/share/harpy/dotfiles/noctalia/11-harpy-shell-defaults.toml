@@ -6,12 +6,12 @@
 # ~/.local/state/noctalia/settings.toml and loads that last.
 
 [bar.default]
-# Top bar layout from the Harpy reference desktop. The user-installed
-# phone-connect widget is deliberately not part of the image defaults.
+# Top bar layout from the Harpy reference desktop. Phone Connect sits on the
+# right side between the clipboard and network widgets.
 position = "top"
 start = [ "launcher", "wallpaper", "workspaces" ]
 center = [ "clock", "media" ]
-end = [ "tray", "notifications", "clipboard", "network", "bluetooth", "volume", "brightness", "battery", "control-center", "session" ]
+end = [ "tray", "notifications", "clipboard", "bar", "network", "bluetooth", "volume", "brightness", "battery", "control-center", "session" ]
 
 [widget.battery]
 display_mode = "graphic"
@@ -24,6 +24,9 @@ show_label = false
 
 [widget.volume]
 hide_label_when_muted = true
+
+[widget.bar]
+type = "icefish/phone-connect:bar"
 
 [dock]
 # Show the dock by default, floating over the bottom of the screen without

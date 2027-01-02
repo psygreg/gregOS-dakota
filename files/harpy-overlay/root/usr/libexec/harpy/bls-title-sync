@@ -1,0 +1,165 @@
+#!/usr/bin/python3
+"""Keep boot loader entry titles in sync with each deployment's os-release.
+
+libostree's bootconfig equality check skips rewriting the boot loader entries
+when only PRETTY_NAME changed: the kernel, initramfs, kernel arguments and
+commit version are identical, so a switch from an image with an older name
+(for example after a repository rename) leaves the old title in the boot menu
+until an unrelated kernel argument change forces a rewrite.
+
+Read the os-release from the deployment each entry's ostree= option points at
+and replace only the name in its title, preserving the (ostree:...) suffix.
+The old rollback deployment keeps its own name; the booted deployment gets the
+name from its image.
+
+Overridable for testing: HARPY_BLS_TITLE_PREFIX.
+"""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+PREFIX = os.environ.get("HARPY_BLS_TITLE_PREFIX", "")
+IN_NS_ENV = "HARPY_BLS_TITLE_IN_NS"
+
+TOKEN_RE = re.compile(r'''(?:[^\s"']+|"[^"]*"|'[^']*')+''')
+OPTIONS_RE = re.compile(r"^(?P<lead>\s*options[ \t]+)(?P<rest>.*?)(?P<tail>\r?\n?)$")
+TITLE_RE = re.compile(
+    r"^(?P<lead>\s*title[ \t]+)(?P<name>.*?)"
+    r"(?P<suffix>[ \t]+\(ostree(?::[^)]*)?\))(?P<tail>\r?\n?)$"
+)
+OS_RELEASE_LINE_RE = re.compile(r"^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$")
+
+
+def rooted(path: str) -> Path:
+    if PREFIX:
+        return Path(f"{PREFIX}{path}")
+    return Path(path)
+
+
+def log(message: str, *, error: bool = False) -> None:
+    stream = sys.stderr if error else sys.stdout
+    print(f"bls-title-sync: {message}", file=stream)
+
+
+def unquote(token: str) -> str:
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
+        return token[1:-1]
+    return token
+
+
+def ostree_path_from_options(text: str) -> str | None:
+    for line in text.splitlines():
+        match = OPTIONS_RE.match(line)
+        if not match:
+            continue
+        for token in TOKEN_RE.findall(match.group("rest")):
+            token = unquote(token)
+            if token.startswith("ostree="):
+                return token.split("=", 1)[1] or None
+    return None
+
+
+def parse_os_release(path: Path) -> str | None:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    values: dict[str, str] = {}
+    for line in text.splitlines():
+        match = OS_RELEASE_LINE_RE.match(line)
+        if not match:
+            continue
+        values[match.group(1)] = unquote(match.group(2))
+    name = values.get("PRETTY_NAME") or values.get("ID")
+    return name or None
+
+
+def deployment_name(ostree_path: str) -> str | None:
+    deployment = rooted(ostree_path)
+    for relative in ("usr/lib/os-release", "etc/os-release"):
+        name = parse_os_release(deployment / relative)
+        if name:
+            return name
+    return None
+
+
+def update_entry(entry: Path) -> bool:
+    try:
+        text = entry.read_text(encoding="utf-8")
+    except OSError as error:
+        log(f"cannot read {entry}: {error}", error=True)
+        return False
+    ostree_path = ostree_path_from_options(text)
+    if ostree_path is None:
+        return False
+    name = deployment_name(ostree_path)
+    if name is None:
+        log(f"{entry}: cannot read os-release for {ostree_path}", error=True)
+        return False
+    lines = text.splitlines(keepends=True)
+    changed = False
+    for index, line in enumerate(lines):
+        match = TITLE_RE.match(line)
+        if match and match.group("name") != name:
+            lines[index] = (
+                match.group("lead") + name + match.group("suffix") + match.group("tail")
+            )
+            changed = True
+    if not changed:
+        return False
+    stat = entry.stat()
+    temporary = entry.with_name(f".{entry.name}.harpy-bls-title.tmp")
+    temporary.write_text("".join(lines), encoding="utf-8")
+    os.chmod(temporary, stat.st_mode & 0o7777)
+    os.replace(temporary, entry)
+    log(f"updated title in {entry} to {name}")
+    return True
+
+
+def update_entries(entries_dir: Path) -> int:
+    changed = 0
+    for entry in sorted(entries_dir.glob("*.conf")):
+        try:
+            if update_entry(entry):
+                changed += 1
+        except OSError as error:
+            log(f"cannot update {entry}: {error}", error=True)
+    return changed
+
+
+def ensure_boot_writable() -> None:
+    if PREFIX:
+        return
+    if os.environ.get(IN_NS_ENV) != "1":
+        env = dict(os.environ, **{IN_NS_ENV: "1"})
+        try:
+            os.execvpe(
+                "unshare",
+                ["unshare", "--mount", "--propagation", "private",
+                 "/usr/bin/python3", __file__],
+                env,
+            )
+        except OSError as error:
+            log(f"cannot enter a private mount namespace ({error}); editing /boot directly", error=True)
+            return
+    subprocess.run(
+        ["mount", "-o", "remount,rw", "/boot"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def main() -> int:
+    entries_dir = rooted("/boot/loader/entries")
+    if not entries_dir.is_dir():
+        return 0
+    ensure_boot_writable()
+    update_entries(entries_dir)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

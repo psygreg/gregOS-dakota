@@ -44,6 +44,11 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
     nwg-look (GTK Settings, with xcur2png for cursor previews)
     (upstream Ghostty and the broken GVim launcher are not shipped;
     Nautilus' "Open in Terminal" opens BlackBox)
+  - KDE Connect (daemon, CLI, GUI, Nautilus extension and private Qt/KDE runtime) with the
+    Noctalia Phone Connect plugin (`icefish/phone-connect`) bundled and
+    enabled by default; its widget ships in the default bar between clipboard
+    and network (the control-center tile stays opt-in in Settings), and phone
+    file browsing uses `sshfs`
   - Harpy defaults from the old image: `/etc/xdg/umbriel`,
     `/usr/share/harpy/umbriel`, `/usr/share/harpy/noctalia`, `/etc/skel`
     seed configs. Existing users with `~/.config/niri/config.kdl` are
@@ -105,7 +110,8 @@ libraries, gamescope session) with **Umbriel + Noctalia** on top.
   desktop/documentation-only additions such as `nwg-look`/`xcur2png`,
   wallpapers, offline Bluefin docs, `evolution-ews`, `nautilus-python`,
   `alsa-utils`, `ddcutil`, `gnome-epub-thumbnailer`, user avatars, snapd,
-  Umbriel-Settings, umbriel-resume and most JetBrainsMono Nerd Font weights. They add the
+  Umbriel-Settings, umbriel-resume, KDE Connect/Phone Connect and most
+  JetBrainsMono Nerd Font weights. They add the
   static Docker Engine (29.10.2) with the compose (v5.8.1) and buildx (v0.39.1)
   CLI plugins alongside podman/distrobox, with `docker.service` and
   `docker.socket` enabled at boot. OpenSSH is enabled and reachable only

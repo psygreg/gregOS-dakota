@@ -3,7 +3,7 @@
 # before sysinit.target — an ordering cycle systemd would break by dropping the
 # swap unit.
 [Unit]
-Description=Create swapfile backing store for zswap
+Description=Create initial swapfile block for zswap
 DefaultDependencies=no
 RequiresMountsFor=/var/swap
 After=systemd-remount-fs.service
@@ -13,6 +13,7 @@ Before=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# Writing up to 8 GiB with dd can exceed the default 90s on slow media.
-TimeoutStartSec=15min
+# Writing the RAM-sized initial block with dd can exceed the default 90s on
+# slow media.
+TimeoutStartSec=30min
 ExecStart=/usr/libexec/bluefin-swapfile-init

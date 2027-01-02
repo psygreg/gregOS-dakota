@@ -260,6 +260,45 @@ Shell version validation as proof of compatibility. Packaging checks do not
 replace a graphical-session test, particularly when multiple audio extensions
 modify the same Quick Settings controls.
 
+## Boot menu titles
+
+libostree only rewrites `/boot/loader/entries/*.conf` when the kernel,
+initramfs, kernel arguments or commit version change. Changing only
+`PRETTY_NAME` after an image or repository rename leaves the old install's
+title in the boot menu, because the new deployment looks bootconfig-equal to
+the old one. `harpy-bls-title-sync.service` runs at boot and replaces each
+entry's title with the `PRETTY_NAME` from the deployment its `ostree=` option
+points to, preserving the `(ostree:...)` suffix. It applies to both systemd-boot
+and the legacy GRUB separate-`/boot` layout.
+
+## Phone integration (KDE Connect)
+
+Desktop images ship Fedora's KDE Connect daemon, CLI, libraries, GUI
+packages and Nautilus extension (`kde-connect-nautilus`, using the
+`nautilus-python` and PyGObject already in the desktop stack) through the
+userspace payload, plus the Noctalia Phone Connect plugin
+(`icefish/phone-connect`). Server images trim all of it in `setup-image.sh`.
+
+The payload preserves the `/usr/lib64/qt6` plugin and QML tree because Qt looks
+there at compile-time paths, while the ELF files inside it still receive the
+private RPATH to `/usr/lib/harpy/fedora/lib`. Keep that exception when changing
+the payload library layout. KDE Connect's session autostart desktop file is
+copied separately because the generic package copy deliberately skips `/etc`;
+its D-Bus service file triggers activation as well.
+
+The plugin is vendored under `/usr/share/harpy/noctalia-plugins/phone-connect`
+from the `noctalia-dev/community-plugins` catalog; runtime files only, not the
+upstream tests or screenshots. `harpy-umbriel-config-seed` links it into each
+user's `$XDG_DATA_HOME/noctalia/plugins/phone-connect` (Noctalia's local plugin
+source), so it works offline without a plugin-store fetch and a user's own
+copy is preserved. `/etc/skel` carries the same symlink for accounts created
+after the seed service has run. `16-harpy-phone-connect.toml` enables the plugin
+by default, and `11-harpy-shell-defaults.toml` places its `bar` widget on the
+right side between `clipboard` and `network`; the seed upgrades the stock
+default end line in existing homes while leaving custom layouts untouched. The
+control-center tile remains opt-in in Noctalia Settings. The plugin needs `gdbus` and PyGObject
+from the base image and `sshfs` from the payload for phone file browsing.
+
 ## Fastfetch ownership
 
 `bluefin/common.bst` installs the fastfetch config and wrapper from its pinned
@@ -282,6 +321,14 @@ The record is write-once with one exception: `ublue-firstboot-date` replaces a
 record dated 2011, which can only have been written under that build-epoch
 clock, with the date of the first synchronized boot.
 See [systemd-timesyncd.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-timesyncd.service.html).
+
+Harpy's own logo lives in `/usr/share/harpy/logos/harpy`: a Braille silhouette
+generated from the alpha channel of `files/harpy-branding/harpy_b.png` and
+`harpy_w.png`. It has no explicit color code, so the terminal's default
+foreground renders it white on dark themes and black on light themes; keep the
+Braille file in sync when the source PNGs change. `/etc/fastfetch/config.jsonc`
+points a bare `fastfetch` invocation at the same logo, since the
+`ublue-fastfetch` alias is only loaded by login shells.
 
 Other images fill `fastfetch-user-count` and `bazaar-install-count` with a
 build-time network fetch that Dakota's sandboxed builds cannot make. Common's

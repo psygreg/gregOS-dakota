@@ -1,0 +1,11 @@
+# Mark platform-backed internal sound cards as internal.
+#
+# SOF machine drivers (e.g. skl_hda_dsp_generic on Intel HDA DSP laptops) add a
+# platform device between the PCI function and sound/cardN:
+#   .../0000:00:1f.3/skl_hda_dsp_generic/sound/card3
+# In 78-sound-card.rules the earlier SUBSYSTEMS=="pci" branch jumps over the
+# platform check, and the internal-PCI pattern only matches .../0000:00:??.?/sound/*,
+# so SOUND_FORM_FACTOR stays unset. WirePlumber then falls back to the ALSA card
+# name ("sof-hda-dsp") for device.description instead of "Built-in Audio", and
+# Noctalia shows "sof-hda-dsp Speaker" instead of folding the card prefix away.
+SUBSYSTEM=="sound", KERNEL=="card*", SUBSYSTEMS=="platform", ENV{SOUND_FORM_FACTOR}="internal"

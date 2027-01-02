@@ -68,6 +68,7 @@ rm -f "$ROOT/etc/systemd/system/graphical.target.wants/gdm.service" \
 link_system greetd.service multi-user.target
 link_system harpy-etc-users-merge.service sysinit.target
 link_system harpy-vconsole-migrate.service sysinit.target
+link_system harpy-bls-title-sync.service sysinit.target
 link_system harpy-umbriel-config-seed.service graphical.target
 if [[ -e "$ROOT/usr/share/wayland-sessions/gamescope-session-steam.desktop" ]]; then
     link_system harpy-steam-presence-sync.service multi-user.target
@@ -76,6 +77,7 @@ if [[ -e "$ROOT/usr/share/wayland-sessions/gamescope-session-steam.desktop" ]]; 
 fi
 link_system harpy-gnupg-config-seed.service multi-user.target
 link_system harpy-zswap-setup.service sysinit.target
+link_system harpy-swap-manager.service multi-user.target
 link_system harpy-kargs-apply.timer timers.target
 if [[ "$VARIANT" != server* ]]; then
     link_system snapd.socket sockets.target
@@ -166,6 +168,13 @@ if [[ "$VARIANT" != server* ]]; then
     if [[ -e "$ROOT/usr/libexec/snapd/snap-confine" ]]; then
         chmod 4755 "$ROOT/usr/libexec/snapd/snap-confine"
     fi
+    # New accounts get the bundled Phone Connect plugin from /etc/skel; the
+    # seed service links existing homes to the same image path.
+    if [[ -d "$ROOT/usr/share/harpy/noctalia-plugins/phone-connect" ]]; then
+        install -d "$ROOT/etc/skel/.local/share/noctalia/plugins"
+        ln -sfn /usr/share/harpy/noctalia-plugins/phone-connect \
+            "$ROOT/etc/skel/.local/share/noctalia/plugins/phone-connect"
+    fi
 fi
 
 # --- Server-only trims ------------------------------------------------------
@@ -217,6 +226,36 @@ if [[ "$VARIANT" == server* ]]; then
         "$ROOT/usr/share/dbus-1/system.d/snapd.system-services.conf"
     find "$ROOT/etc/systemd/system" "$ROOT/usr/lib/systemd/system" \
         -maxdepth 2 -type l -lname '*snapd*' -delete 2>/dev/null || true
+
+    # KDE Connect (kde-connect / kdeconnectd) and the bundled Noctalia Phone
+    # Connect plugin are desktop-only. The shared payload installs them for the
+    # GUI variants; drop the daemons, apps, plugin and Qt/KDE runtime from
+    # servers.
+    rm -rf "$ROOT/usr/share/harpy/noctalia-plugins" \
+        "$ROOT/usr/lib64/qt6" \
+        "$ROOT/usr/share/qt6" \
+        "$ROOT/usr/share/kdeconnect" \
+        "$ROOT/usr/share/knotifications6" \
+        "$ROOT/usr/libexec/kf6"
+    rm -f "$ROOT/usr/share/harpy/noctalia/16-harpy-phone-connect.toml" \
+        "$ROOT/etc/skel/.config/noctalia/16-harpy-phone-connect.toml" \
+        "$ROOT/etc/skel/.local/share/noctalia/plugins/phone-connect" \
+        "$ROOT"/usr/bin/kdeconnect* \
+        "$ROOT/usr/bin/sshfs" "$ROOT/usr/bin/mount.sshfs" \
+        "$ROOT/usr/bin/mount.fuse.sshfs" \
+        "$ROOT"/usr/share/applications/org.kde.kdeconnect*.desktop \
+        "$ROOT/usr/share/dbus-1/services/org.kde.kdeconnect.service" \
+        "$ROOT/usr/share/contractor/kdeconnect.contract" \
+        "$ROOT/usr/share/nautilus-python/extensions/kdeconnect-share.py" \
+        "$ROOT/usr/share/Thunar/sendto/kdeconnect-thunar.desktop" \
+        "$ROOT/usr/share/deepin/dde-file-manager/oem-menuextensions/kdeconnect-dde.desktop" \
+        "$ROOT/usr/lib/udev/rules.d/40-kdeconnect-uinput.rules" \
+        "$ROOT/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop" \
+        "$ROOT"/usr/share/icons/hicolor/scalable/apps/kdeconnect*.svg
+    find "$ROOT/usr/lib/harpy/fedora/lib" -maxdepth 1 \( -type f -o -type l \) \( \
+        -name 'libKF6*' -o -name 'libQt6*' -o -name 'libKirigami*' \
+        -o -name 'libkdeconnectcore*' -o -name 'libqca-qt6*' \
+        -o -name 'libKWindowSystem*' \) -delete
 
     # Keep the four standard styles of each JetBrainsMono Nerd Font family
     # instead of all 16 weights (96 files, ~233 MiB down to 12 files, ~30 MiB).
@@ -319,7 +358,10 @@ fi
 # common installs /etc/ublue-os/fastfetch.json pointing at bluefin-logos.
 # ublue-fastfetch only passes --logo when shuffle-logo is true; the directory
 # holds one Braille-silhouette logo using the terminal's default foreground,
-# so it reads white on dark terminals and black on light ones.
+# so it reads white on dark terminals and black on light ones. Keep the two
+# source PNGs (files/harpy-branding/harpy_{b,w}.png) in sync when regenerating
+# the Braille art. The global config also gives a bare `fastfetch` invocation
+# the same logo, since the ublue-fastfetch alias is only loaded by login shells.
 install -d "$ROOT/etc/ublue-os"
 cat > "$ROOT/etc/ublue-os/fastfetch.json" <<'EOF'
 {

@@ -73,6 +73,32 @@ class UmbrielDisplaySetupTests(unittest.TestCase):
         self.assertIn("DP-1", declared)
         self.assertIn("HDMI-A-1", declared)
 
+    def test_declared_outputs_ignores_generated_include(self) -> None:
+        """The generated display file is active config, not a user override.
+
+        Including it in declared_outputs made the watcher alternate between a
+        config with and without the output section once per poll, which
+        remodeset the external monitor every 5 seconds.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "config.toml").write_text(
+                '[include.optional]\nfiles = ["harpy-display.toml"]\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(
+                self.display.write_generated(
+                    root, {"HDMI-A-1": "1920x1080@100"}
+                )
+            )
+            declared = self.display.declared_outputs(root)
+            self.assertNotIn("HDMI-A-1", declared)
+            content = self.display.render(
+                {"HDMI-A-1": "1920x1080@100"}, declared
+            )
+            self.assertIn('[output."HDMI-A-1"]', content)
+            self.assertIn('mode = "1920x1080@100"', content)
+
     def test_clamshell_parses_umbriel_output_array(self) -> None:
         outputs = [
             {"name": "eDP-1", "enabled": True},

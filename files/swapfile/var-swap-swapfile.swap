@@ -2,7 +2,7 @@
 # presets are only applied on first boot (empty machine-id), so a preset would
 # never enable this on already-installed machines.
 [Unit]
-Description=Swapfile (zswap backing store)
+Description=Initial swapfile block (zswap backing store)
 Requires=bluefin-swapfile-init.service
 After=bluefin-swapfile-init.service
 # If init skipped creation (disk too small), skip activation cleanly.
@@ -10,3 +10,6 @@ ConditionPathExists=/var/swap/swapfile
 
 [Swap]
 What=/var/swap/swapfile
+# Dynamic blocks created by harpy-swap-manager get lower priorities, so the
+# kernel fills this initial block first and drains the last block first.
+Priority=1000

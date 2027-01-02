@@ -6,13 +6,15 @@
 
 set -euo pipefail
 
-umbriel_src="/usr/share/harpy/umbriel"
-umbriel_wrapper="/usr/share/harpy/umbriel/defaults/config.toml"
+umbriel_src="${HARPY_UMBRIEL_SRC:-/usr/share/harpy/umbriel}"
+umbriel_wrapper="${umbriel_src}/defaults/config.toml"
 niri_translate="/usr/libexec/harpy/niri-to-umbriel"
-noctalia_src="/usr/share/harpy/noctalia"
+noctalia_src="${HARPY_NOCTALIA_SRC:-/usr/share/harpy/noctalia}"
+noctalia_plugins_src="${HARPY_NOCTALIA_PLUGINS_SRC:-/usr/share/harpy/noctalia-plugins}"
+home_root="${HARPY_HOME_ROOT:-/home}"
 
 shopt -s nullglob
-for home in /home/*/; do
+for home in "${home_root%/}"/*/; do
     home="${home%/}"
     uid="$(stat -c '%u' "${home}")"
     gid="$(stat -c '%g' "${home}")"
@@ -69,10 +71,11 @@ for home in /home/*/; do
     # Later additions ship as separate default files so this install-if-missing
     # seed reaches existing homes too: the older 10- file is never replaced.
     # 11- carries the bar, dock and idle defaults; 12- enables lock-screen
-    # fingerprint; 15- wires the session actions through umbriel-resume.
+    # fingerprint; 15- wires the session actions through umbriel-resume; 16-
+    # enables the bundled Phone Connect plugin (KDE Connect).
     # Noctalia's GUI overrides in ~/.local/state/noctalia/settings.toml still
     # win over these defaults.
-    for noctalia_default in 11-harpy-shell-defaults.toml 12-harpy-fingerprint.toml 15-harpy-session-actions.toml; do
+    for noctalia_default in 11-harpy-shell-defaults.toml 12-harpy-fingerprint.toml 15-harpy-session-actions.toml 16-harpy-phone-connect.toml; do
         if [[ ! -e "${home}/.config/noctalia/${noctalia_default}" ]]; then
             [[ -d "${home}/.config" ]] || install -d -m 0700 -o "${uid}" -g "${gid}" "${home}/.config"
             [[ -d "${home}/.config/noctalia" ]] || install -d -m 0755 -o "${uid}" -g "${gid}" "${home}/.config/noctalia"
@@ -82,4 +85,48 @@ for home in /home/*/; do
             echo "harpy-umbriel-config-seed: installed Noctalia default ${noctalia_default} for ${home}"
         fi
     done
+
+    # Noctalia discovers user-local plugins in $XDG_DATA_HOME/noctalia/plugins.
+    # Link the image-provided Phone Connect plugin there so it works offline
+    # without a plugin-store download; a user's own copy wins and is preserved.
+    if [[ -f "${noctalia_plugins_src}/phone-connect/plugin.toml" ]]; then
+        local_plugins="${home}/.local/share/noctalia/plugins"
+        plugin_link="${local_plugins}/phone-connect"
+        if [[ ! -e "${plugin_link}" && ! -L "${plugin_link}" ]]; then
+            install -d -m 0755 -o "${uid}" -g "${gid}" "${local_plugins}"
+            ln -s "${noctalia_plugins_src}/phone-connect" "${plugin_link}"
+            chown -h "${uid}:${gid}" "${plugin_link}"
+            echo "harpy-umbriel-config-seed: linked bundled Phone Connect plugin for ${home}"
+        fi
+    fi
+
+    # Older homes carry the stock 11- default bar without Phone Connect. Only
+    # upgrade the stock end line so user-edited layouts and Settings overrides
+    # keep their choices.
+    bar_default="${home}/.config/noctalia/11-harpy-shell-defaults.toml"
+    stock_end='end = [ "tray", "notifications", "clipboard", "network", "bluetooth", "volume", "brightness", "battery", "control-center", "session" ]'
+    new_end='end = [ "tray", "notifications", "clipboard", "bar", "network", "bluetooth", "volume", "brightness", "battery", "control-center", "session" ]'
+    if [[ -f "${bar_default}" ]] \
+        && grep -Fqx -- "${stock_end}" "${bar_default}" \
+        && ! grep -q '^\[widget\.bar\]$' "${bar_default}"; then
+        bar_tmp="${bar_default}.harpy-tmp"
+        updated=0
+        while IFS= read -r line || [[ -n "${line}" ]]; do
+            if [[ "${line}" == "${stock_end}" ]]; then
+                printf '%s\n' "${new_end}"
+                updated=1
+            else
+                printf '%s\n' "${line}"
+            fi
+        done < "${bar_default}" > "${bar_tmp}"
+        if [[ "${updated}" == 1 ]]; then
+            printf '\n[widget.bar]\ntype = "icefish/phone-connect:bar"\n' >> "${bar_tmp}"
+            chown "${uid}:${gid}" "${bar_tmp}"
+            chmod 0644 "${bar_tmp}"
+            mv "${bar_tmp}" "${bar_default}"
+            echo "harpy-umbriel-config-seed: added Phone Connect to stock Noctalia bar for ${home}"
+        else
+            rm -f "${bar_tmp}"
+        fi
+    fi
 done

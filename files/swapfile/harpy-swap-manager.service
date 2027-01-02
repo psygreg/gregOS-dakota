@@ -1,0 +1,17 @@
+# Watches memory PSI and grows/shrinks the swap blocks created on top of the
+# initial swapfile. The initial block is activated by swap.target; this
+# service starts once that is up and stops with the system.
+[Unit]
+Description=Grow and shrink swapfile blocks under memory pressure
+Documentation=https://docs.kernel.org/accounting/psi.html
+After=swap.target
+ConditionPathExists=/var/swap
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/harpy/swap-manager
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

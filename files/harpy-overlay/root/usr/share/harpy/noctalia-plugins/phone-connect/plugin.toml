@@ -1,0 +1,172 @@
+# Phone Connect uses KDE Connect for device communication.
+# API 18: frame-coalesced rendering; 21: chat scrolling and multiline submission;
+# 22: relative modules; 24: direct argument-array subprocess calls.
+# Lowering this value alone cannot make the redesigned panel run on API 16.
+
+id = "icefish/phone-connect"
+name = "Phone Connect"
+version = "0.3.0"
+plugin_api = 24
+author = "icefish"
+license = "MIT"
+deprecated = false
+icon = "devices"
+description = "Messages, contacts, phone notifications and device controls through KDE Connect."
+tags = ["bar", "panel", "service", "media"]
+dependencies = ["kdeconnect", "gdbus", "python3", "PyGObject", "sshfs"]
+
+# ── Plugin-level settings (shared across all entries) ───────────────────────
+# Mirrors the persisted keys of the original DankKDEConnect plugin where they
+# make sense as typed settings. Per-device maps (image/type/recent-images-path)
+# stay in pluginDataDir() JSON because they are dynamic, not declarative.
+
+[[setting]]
+key = "state_update_interval"
+type = "int"
+label_key = "settings.state_update_interval.label"
+description_key = "settings.state_update_interval.description"
+default = 30
+min = 0
+max = 300
+
+[[setting]]
+key = "auto_reconnect"
+type = "bool"
+label_key = "settings.auto_reconnect.label"
+description_key = "settings.auto_reconnect.description"
+default = true
+
+[[setting]]
+key = "enable_charging_animation"
+type = "bool"
+label_key = "settings.enable_charging_animation.label"
+description_key = "settings.enable_charging_animation.description"
+default = true
+
+[[setting]]
+key = "show_device_name"
+type = "bool"
+label_key = "settings.show_device_name.label"
+description_key = "settings.show_device_name.description"
+default = false
+
+[[setting]]
+key = "battery_display"
+type = "select"
+label_key = "settings.battery_display.label"
+description_key = "settings.battery_display.description"
+default = "icon_and_percent"
+options = [
+  { value = "icon_and_percent", label_key = "settings.battery_display.icon_and_percent" },
+  { value = "percent", label_key = "settings.battery_display.percent" },
+  { value = "icon", label_key = "settings.battery_display.icon" },
+  { value = "hidden", label_key = "settings.battery_display.hidden" },
+]
+
+# Edit the device image and alias directly in the Device tab. Keep this notice
+# for users migrating from separate settings.
+[[setting]]
+key = "migrated_notice"
+type = "string"
+label_key = "settings.migrated.label"
+description_key = "settings.migrated.description"
+default = ""
+
+[[setting]]
+key = "language"
+type = "select"
+label_key = "settings.language.label"
+description_key = "settings.language.description"
+default = "en"
+options = [
+  { value = "en", label_key = "settings.language.en" },
+  { value = "zh-Hans", label_key = "settings.language.zh-hans" },
+]
+
+[[setting]]
+key = "enable_clipboard_action"
+type = "bool"
+label_key = "settings.enable_clipboard_action.label"
+description_key = "settings.enable_clipboard_action.description"
+default = true
+
+[[setting]]
+key = "default_page"
+type = "select"
+label_key = "settings.default_page.label"
+description_key = "settings.default_page.description"
+default = "messages"
+options = [
+  { value = "messages", label_key = "chat.tab_messages" },
+  { value = "notifications", label_key = "chat.tab_notifications" },
+  { value = "contacts", label_key = "chat.tab_contacts" },
+  { value = "device", label_key = "chat.tab_device" },
+]
+
+[[setting]]
+key = "panel_placement"
+type = "select"
+label_key = "settings.panel_placement.label"
+description_key = "settings.panel_placement.description"
+default = "attached"
+options = [
+  { value = "attached", label_key = "settings.panel_placement.attached" },
+  { value = "floating", label_key = "settings.panel_placement.floating" },
+  { value = "widget", label_key = "settings.panel_placement.widget" },
+]
+
+# ── Entries ─────────────────────────────────────────────────────────────────
+# Four entries: a background service that talks DBus, a bar widget, a control
+# center tile, and a panel for the detailed device view.
+
+[[service]]
+id = "kde"
+entry = "service.luau"
+
+[[widget]]
+id = "bar"
+entry = "widget.luau"
+
+# Right-click opens settings via onRightClick in the script
+# (noctalia.openSettings). Left-click toggles the details panel. We deliberately
+# do not bind [widget.actions] here: the panel-toggle action grammar for opening
+# a *plugin* panel by id is not documented, so we drive it from the script instead.
+
+[[shortcut]]
+id = "tile"
+entry = "tile.luau"
+
+[[panel]]
+id = "details"
+entry = "panel.luau"
+width = 800
+height = 640
+placement = "attached"
+position = "auto"
+open_near_click = true
+keyboard_focus = "on_demand"
+
+# Floating variant: same script, opens detached (screen center). The widget/tile
+# pick which panel id to toggle based on the "panel_placement" setting, so users
+# choose attached vs floating without a runtime setPlacement API.
+[[panel]]
+id = "details_floating"
+entry = "panel.luau"
+width = 800
+height = 640
+placement = "floating"
+position = "center"
+keyboard_focus = "on_demand"
+
+# Floating-near-widget variant: floating surface that opens near the toggling
+# bar widget (open_near_click), i.e. suspended just below the widget rather than
+# anchored to the bar edge (attached) or screen-centered (floating).
+[[panel]]
+id = "details_widget"
+entry = "panel.luau"
+width = 800
+height = 640
+placement = "floating"
+position = "auto"
+open_near_click = true
+keyboard_focus = "on_demand"

@@ -37,6 +37,11 @@ REQUIRED_PATHS = (
     "files/secure-boot/dakota-secure-boot",
     "files/harpy-overlay/root/usr/libexec/harpy/etc-users-merge",
     "files/harpy-overlay/root/usr/libexec/harpy/vconsole-karg-migrate",
+    "files/harpy-overlay/root/usr/libexec/harpy/bls-title-sync",
+    "files/harpy-overlay/root/etc/fastfetch/config.jsonc",
+    "files/harpy-overlay/root/usr/share/harpy/dotfiles/noctalia/16-harpy-phone-connect.toml",
+    "files/harpy-overlay/root/usr/share/harpy/noctalia-plugins/phone-connect/plugin.toml",
+    "files/harpy-overlay/root/usr/share/harpy/noctalia-plugins/phone-connect/bridge.py",
     "files/harpy-overlay/root/usr/libexec/harpy/console-shim",
     "files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel",
     "files/harpy-overlay/root/usr/libexec/harpy/umbriel-display-setup",
@@ -114,6 +119,7 @@ REQUIRED_TEXT = {
         "bazaar com.ranfdev.DistroShelf",
         "gvim.desktop",
         "harpy-vconsole-migrate.service",
+        "harpy-bls-title-sync.service",
         "harpy-etc-users-merge.service",
         "link_system nix.mount local-fs.target",
         "link_system harpy-nix-graphics.service",
@@ -123,6 +129,9 @@ REQUIRED_TEXT = {
         "20-zswap.toml",
         "GNOME shell/GDM leftover",
         "/usr/share/harpy/logos",
+        "kde-connect",
+        "phone-connect",
+        "16-harpy-phone-connect.toml",
     ),
     "files/harpy-overlay/root/usr/lib/systemd/system/nix.mount": (
         "What=/home/nix",
@@ -162,11 +171,22 @@ REQUIRED_TEXT = {
         "fusermount3 -uz /run/user/%U/doc",
         "StartLimitIntervalSec=0",
     ),
+    "files/harpy-overlay/root/etc/fastfetch/config.jsonc": (
+        "/usr/share/harpy/logos/harpy",
+    ),
     "files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel": (
         "SYSTEM_OPTIONAL_INCLUDES",
     ),
     "files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-seed": (
         "umbriel-config-repair",
+        "noctalia-plugins",
+        "phone-connect",
+    ),
+    "scripts/payload-inner.sh": (
+        "kde-connect",
+        "kde-connect-nautilus",
+        "kdeconnectd",
+        "/usr/lib64/qt6",
     ),
 }
 

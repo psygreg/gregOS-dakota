@@ -185,7 +185,8 @@ payload:
 # Complete offline validation gate for Harpy developers and CI.
 [group('dev')]
 validate:
-    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py scripts/update_upstream_boot.py scripts/check_image_invariants.py scripts/ci_tee.py files/harpy-overlay/root/usr/libexec/harpy/vconsole-karg-migrate files/harpy-overlay/root/usr/libexec/harpy/console-shim files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel files/harpy-overlay/root/usr/libexec/harpy/umbriel-display-setup files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-repair files/harpy-overlay/root/usr/libexec/harpy/greeter-default-session
+    python3 -m py_compile scripts/ownership_metadata.py scripts/oci_append_layer.py scripts/var_tmpfiles.py scripts/prune_buildstream_cache.py scripts/update_upstream_boot.py scripts/check_image_invariants.py scripts/ci_tee.py files/swapfile/harpy-swap-manager files/harpy-overlay/root/usr/libexec/harpy/vconsole-karg-migrate files/harpy-overlay/root/usr/libexec/harpy/bls-title-sync files/harpy-overlay/root/usr/libexec/harpy/console-shim files/harpy-overlay/root/usr/libexec/harpy/niri-to-umbriel files/harpy-overlay/root/usr/libexec/harpy/umbriel-display-setup files/harpy-overlay/root/usr/libexec/harpy/umbriel-config-repair files/harpy-overlay/root/usr/libexec/harpy/greeter-default-session
+    sh -n files/swapfile/bluefin-swapfile-init
     bash -n scripts/fetch-upstream-boot.sh scripts/build-userspace-payload.sh scripts/payload-inner.sh
     bash -n files/harpy-overlay/root/usr/share/harpy/setup-image.sh
     bash -n files/harpy-overlay/root/usr/libexec/harpy/etc-users-merge files/harpy-overlay/root/usr/libexec/harpy/nix-graphics files/harpy-overlay/root/usr/libexec/harpy/nix-graphics-generate
@@ -194,7 +195,7 @@ validate:
     bash -n files/secure-boot/dakota-secure-boot
     bash -n files/var-home-compat-links/bluefin-var-home-compat-links
     python3 scripts/check_image_invariants.py
-    python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_gaming_session scripts.test_gaming_mode scripts.test_samba_mounts scripts.test_build_pipeline scripts.test_variant_layout scripts.test_persistent_caching scripts.test_umbriel_config scripts.test_just_overrides scripts.test_var_home_compat_links scripts.test_niri_to_umbriel scripts.test_umbriel_scripts
+    python3 -m unittest scripts.test_update_upstream_boot scripts.test_image_invariants scripts.test_update_sources scripts.test_desktop_defaults scripts.test_etc_users_merge scripts.test_vconsole_karg_migrate scripts.test_bls_title_sync scripts.test_gaming_session scripts.test_gaming_mode scripts.test_samba_mounts scripts.test_build_pipeline scripts.test_variant_layout scripts.test_persistent_caching scripts.test_umbriel_config scripts.test_just_overrides scripts.test_var_home_compat_links scripts.test_niri_to_umbriel scripts.test_umbriel_scripts scripts.test_swap_manager scripts.test_phone_connect
     just bst show --deps all --format '%{name}' oci/bluefin.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-nvidia.bst >/dev/null
     just bst show --deps all --format '%{name}' oci/bluefin-server.bst >/dev/null
@@ -1248,6 +1249,14 @@ swap-audit:
             || fail "swap.target.wants/var-swap-swapfile.swap symlink missing"
         [ -x /usr/libexec/bluefin-swapfile-init ] \
             || fail "/usr/libexec/bluefin-swapfile-init missing or not executable"
+        grep -qx "Priority=1000" /usr/lib/systemd/system/var-swap-swapfile.swap \
+            || fail "var-swap-swapfile.swap missing Priority=1000"
+        [ -x /usr/libexec/harpy/swap-manager ] \
+            || fail "/usr/libexec/harpy/swap-manager missing or not executable"
+        [ -f /usr/lib/systemd/system/harpy-swap-manager.service ] \
+            || fail "harpy-swap-manager.service unit missing"
+        [ -L /etc/systemd/system/multi-user.target.wants/harpy-swap-manager.service ] \
+            || fail "harpy-swap-manager.service is not enabled"
 
         # Actually run it. The container overlayfs cannot back a swapfile so it
         # exits early, but only after sizing and the free-space arithmetic --

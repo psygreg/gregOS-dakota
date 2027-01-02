@@ -116,13 +116,14 @@ def declared_outputs(config_dir: Path) -> set[str]:
     """Output connectors/monitor names declared in the user's TOML config."""
     names: set[str] = set()
     seen: set[Path] = set()
+    generated = (config_dir / GENERATED).resolve()
 
     def visit(path: Path) -> None:
         try:
             resolved = path.resolve()
         except OSError:
             return
-        if resolved in seen or not resolved.is_file():
+        if resolved == generated or resolved in seen or not resolved.is_file():
             return
         seen.add(resolved)
         try:
@@ -148,10 +149,6 @@ def declared_outputs(config_dir: Path) -> set[str]:
     main_config = config_dir / "config.toml"
     if main_config.is_file():
         visit(main_config)
-    for path in sorted(config_dir.glob("*.toml")):
-        if path.name == GENERATED:
-            continue
-        visit(path)
     return names
 
 

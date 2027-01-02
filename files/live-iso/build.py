@@ -53,6 +53,7 @@ REPART_SEED = "5d1c1b06-5a44-4a0d-8d6f-64616b6f7461"
 # device is zram), and btrfs cannot remove a device that holds an active one.
 LIVE_MASKS = [
     "bluefin-swapfile-init.service", "var-swap-swapfile.swap",
+    "harpy-swap-manager.service",
     "flatpak-preinstall.service", "dakota-secure-boot-update.service",
     "bluefin-remove-installer.service", "ublue-booted-image.service",
     "uupd.timer", "bootc-fetch-apply-updates.timer", "boot.automount",

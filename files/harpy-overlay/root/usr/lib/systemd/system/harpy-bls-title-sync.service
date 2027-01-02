@@ -1,0 +1,16 @@
+[Unit]
+Description=Keep BLS boot menu titles in sync with each deployment's os-release
+Documentation=https://github.com/psygreg/harpy
+DefaultDependencies=no
+# /boot is mounted by local-fs.target; the boot entries live there on both
+# systemd-boot (ESP) and legacy GRUB (separate /boot) layouts.
+After=local-fs.target
+Before=sysinit.target
+Conflicts=shutdown.target initrd-switch-root.target
+Before=shutdown.target initrd-switch-root.target
+ConditionPathExists=/boot/loader/entries
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/harpy/bls-title-sync

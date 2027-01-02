@@ -65,7 +65,8 @@ echo "== installing Fedora ${FEDORA_RELEASE} packages =="
 dnf5 install -y --refresh --setopt=install_weak_deps=False \
     greetd noctalia xorg-x11-server-Xwayland snapd squashfuse busybox \
     nix nix-daemon nix-legacy patchelf binutils jq curl tar zstd xz \
-    cpio rpm2cpio adw-gtk3-theme blackbox-terminal
+    cpio rpm2cpio adw-gtk3-theme blackbox-terminal \
+    kde-connect kde-connect-nautilus fuse-sshfs
 
 # noctalia-greeter and Umbriel are in Terra; use a transient repo (do not
 # modify image repos). Umbriel's XDG desktop portal backend ships alongside it
@@ -83,6 +84,17 @@ PKGS=(
     xorg-x11-server-Xwayland
     snapd squashfuse busybox nix nix-core nix-daemon nix-legacy nix-system
     adw-gtk3-theme blackbox-terminal
+    # KDE Connect (desktop variants; setup-image.sh trims these from servers).
+    # The daemon and CLI are driven by the bundled Noctalia Phone Connect
+    # plugin; the GUI/QML packages keep the standalone KDE Connect apps usable.
+    kde-connect kde-connect-libs kdeconnectd kde-connect-nautilus fuse-sshfs \
+    qt6-qtbase qt6-qtbase-gui qt6-qtsvg qt6-qtdeclarative \
+    qt6-qt5compat qt6-qtmultimedia qt6-qtquicktimeline \
+    kf6-qqc2-desktop-style kf6-kirigami kf6-kirigami-addons \
+    kf6-knotifications kf6-kconfig kf6-kcmutils kf6-kcoreaddons \
+    kf6-kguiaddons kf6-ki18n kf6-kiconthemes kf6-kwindowsystem \
+    kf6-kpeople kf6-sonnet kf6-kcontacts \
+    qca-qt6 qca-qt6-ossl
 )
 # Include packages owning the binaries we rely on (Umbriel libs, nix libs, etc.).
 for p in /usr/bin/umbriel /usr/bin/start-umbriel /usr/bin/noctalia \
@@ -92,6 +104,8 @@ for p in /usr/bin/umbriel /usr/bin/start-umbriel /usr/bin/noctalia \
          /usr/bin/greetd /usr/bin/snap /usr/libexec/snapd/snapd \
          /usr/libexec/snapd/snap-confine /usr/bin/nix /usr/bin/nix-daemon \
          /usr/bin/nix-store /usr/bin/blackbox-terminal \
+         /usr/bin/kdeconnect-cli /usr/bin/kdeconnectd /usr/bin/sshfs \
+         /usr/share/nautilus-python/extensions/kdeconnect-share.py \
          /usr/libexec/xdg-desktop-portal-umbriel; do
     if [[ -e "$p" ]]; then
         pkg="$(rpm -qf --qf '%{NAME}\n' "$p" 2>/dev/null | head -n1 || true)"
@@ -114,6 +128,10 @@ for pkg in "${PKGS[@]}"; do
         [[ -e "$path" || -L "$path" ]] || continue
         case "$path" in
             /etc/*|/var/*|/nix/*|/usr/lib/.build-id/*|/usr/share/doc/*|/usr/share/licenses/*|/usr/share/man/*|/usr/share/locale/*|/usr/share/info/*)
+                continue ;;
+            # Keep the base image's GStreamer stack for local audio instead of
+            # shipping Fedora's large FFmpeg media backend from qt6-qtmultimedia.
+            /usr/lib64/qt6/plugins/multimedia/libffmpegmediaplugin.so)
                 continue ;;
         esac
         dest="$OUT$path"
@@ -138,6 +156,13 @@ for tool in patchelf readelf; do
         install -Dm755 "/usr/bin/$tool" "$OUT/usr/lib/harpy/tools/$tool"
     fi
 done
+
+# KDE Connect's session autostart lives under /etc/xdg/autostart, which the
+# package copy skips so the payload never overwrites image-owned /etc config.
+# Keep just this desktop entry so kdeconnectd also starts with a normal login.
+install -d "$OUT/etc/xdg/autostart"
+install -m 0644 /etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop \
+    "$OUT/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop"
 
 # Nix configuration files (kept separate from Fedora's package-owned /etc paths
 # that must not overwrite Dakota's).
@@ -277,10 +302,23 @@ LIBDIR="$OUT/usr/lib/harpy/fedora/lib"
 install -d "$LIBDIR"
 
 # Move any package-installed /usr/lib64 libraries into the private lib dir;
-# Dakota's /usr/lib64 only carries the loader symlink.
+# Dakota's /usr/lib64 only carries the loader symlink. Qt's compiled-in plugin
+# and QML search paths point at /usr/lib64/qt6, so preserve that subtree in
+# place; its ELF files still receive the private RPATH below.
 if [[ -d "$OUT/usr/lib64" ]]; then
+    qt_keep="$OUT/usr/lib64.qt-keep"
+    if [[ -d "$OUT/usr/lib64/qt6" ]]; then
+        rm -rf "$qt_keep"
+        install -d "$qt_keep"
+        mv "$OUT/usr/lib64/qt6" "$qt_keep/qt6"
+    fi
     find "$OUT/usr/lib64" -maxdepth 1 -mindepth 1 -exec cp -a {} "$LIBDIR/" \;
     rm -rf "$OUT/usr/lib64"
+    if [[ -d "$qt_keep/qt6" ]]; then
+        install -d "$OUT/usr/lib64"
+        mv "$qt_keep/qt6" "$OUT/usr/lib64/qt6"
+    fi
+    rm -rf "$qt_keep"
 fi
 
 core_re='^(linux-vdso|ld-linux|libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\.so|libutil\.so|libresolv\.so|libanl\.so|libnsl\.so|libmvec\.so|libnss_)'
@@ -349,9 +387,13 @@ for req in /usr/bin/umbriel /usr/bin/start-umbriel /usr/libexec/xdg-desktop-port
            /usr/bin/noctalia /usr/bin/noctalia-greeter \
            /usr/bin/Xwayland /usr/bin/greetd /usr/bin/snap /usr/bin/nix \
            /usr/bin/nix-daemon /usr/bin/linuxtoys /usr/bin/umbriel-resume \
-           /usr/bin/latencydevil /usr/bin/starship /usr/bin/umbriel-settings; do
+           /usr/bin/latencydevil /usr/bin/starship /usr/bin/umbriel-settings \
+           /usr/bin/kdeconnect-cli /usr/bin/kdeconnectd /usr/bin/sshfs \
+           /usr/lib64/qt6/plugins/kdeconnect/kdeconnect_sftp.so; do
     [[ -x "$OUT$req" ]] || { echo "FATAL: missing payload file $req" >&2; exit 1; }
 done
+[[ -f "$OUT/usr/share/nautilus-python/extensions/kdeconnect-share.py" ]] \
+    || { echo "FATAL: missing KDE Connect Nautilus extension" >&2; exit 1; }
 [[ -s "$LIBDIR/libs.placeholder" ]] 2>/dev/null || true
 printf 'payload built: %s ELF roots, %s private libraries\n' \
     "${#ELFS[@]}" "$(find "$LIBDIR" -maxdepth 1 -type f | wc -l)"
